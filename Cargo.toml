@@ -2,5 +2,10 @@
 name = "boli"
 version = "0.1.0"
 edition = "2024"
+description = "Lightweight offline voice typing for Linux"
+license = "MIT"
+readme = "README.md"
+keywords = ["dictation", "linux", "offline", "speech-to-text"]
+categories = ["command-line-utilities", "multimedia::audio"]
 
 [dependencies]
