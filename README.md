@@ -18,10 +18,13 @@ Boli at idle; the local ASR process is started only after a recording.
 - Automatically type into the focused Wayland app with `wtype`, falling back
   to `wl-copy`
 - Direct file transcription for testing and scripts
+- Optional ICU transliteration to Latin script across supported scripts
 - No UI process, telemetry, cloud fallback, or always-loaded model
 
-Native-script transcription is the first output mode. Romanization and other
-language-aware text transformations are not implemented yet; see the roadmap.
+Native-script transcription is the default. `--script latin` uses ICU's
+`Any-Latin` transliterator for multilingual script-to-Latin conversion. This
+is a general transliteration, not a promise of colloquial Roman Hinglish
+spellings. Install `icu`/`icu-devtools` to provide `uconv` for this option.
 
 ## Requirements
 
@@ -46,18 +49,19 @@ bin/test
 
 ```sh
 boli doctor
-boli start --language auto
+boli start --language auto --script native
 # speak...
 boli stop
 
 boli transcribe sample.wav --language hi
+boli transcribe sample.wav --language hi --script latin
 boli transcribe sample.wav --paste
 ```
 
 `stop` types the transcript with `wtype` where possible. If typing isn't
 available it copies the transcript and prints a diagnostic. The recording is
 stored under `$XDG_RUNTIME_DIR/boli`, in a directory with mode `0700`, and
-removed after successful or cancelled processing.
+removed after a transcription attempt or on cancel.
 
 For a toggle hotkey in Hyprland, add a binding such as:
 

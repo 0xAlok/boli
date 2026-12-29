@@ -11,11 +11,11 @@ use std::{
 const HELP: &str = r#"Boli — local voice typing for Linux
 
 USAGE:
-  boli start [--language CODE]
+  boli start [--language CODE] [--script native|latin]
   boli stop
   boli cancel
-  boli toggle [--language CODE]
-  boli transcribe FILE [--language CODE] [--paste]
+  boli toggle [--language CODE] [--script native|latin]
+  boli transcribe FILE [--language CODE] [--script native|latin] [--paste]
   boli status
   boli doctor
 
@@ -24,6 +24,7 @@ selects a cloud engine. Recording uses ffmpeg's PulseAudio input.
 
 OPTIONS:
   --language CODE   ASR language hint (default: auto)
+  --script MODE     Preserve native script (default) or transliterate to Latin
   --paste           Type the result into the focused app; copy if unavailable
   -h, --help        Show this help
   -V, --version     Show version"#;
@@ -33,6 +34,7 @@ struct Recording {
     pid: i32,
     wav: PathBuf,
     language: String,
+    script: String,
 }
 
 fn main() {
@@ -54,20 +56,24 @@ fn run(args: Vec<String>) -> Result<(), String> {
 
     let command = args[0].as_str();
     let language = option_value(&args[1..], "--language").unwrap_or("auto");
+    let script = option_value(&args[1..], "--script").unwrap_or("native");
     if !valid_language(language) {
         return Err(
             "language must be `auto` or a short language code (letters, digits, `-`)".into(),
         );
     }
+    if !matches!(script, "native" | "latin") {
+        return Err("script must be `native` or `latin`".into());
+    }
     match command {
-        "start" => start_recording(language),
+        "start" => start_recording(language, script),
         "stop" => stop_recording(true),
         "cancel" => stop_recording(false),
         "toggle" => {
             if read_recording()?.is_some() {
                 stop_recording(true)
             } else {
-                start_recording(language)
+                start_recording(language, script)
             }
         }
         "transcribe" => {
@@ -75,7 +81,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 .get(1)
                 .filter(|arg| !arg.starts_with('-'))
                 .ok_or("transcribe needs a WAV file path")?;
-            let text = transcribe(Path::new(file), language)?;
+            let text = transform_script(transcribe(Path::new(file), language)?, script)?;
             if args.iter().any(|arg| arg == "--paste") {
                 deliver(&text);
             } else {
@@ -137,7 +143,13 @@ fn read_recording() -> Result<Option<Recording>, String> {
         .map(PathBuf::from)
         .ok_or("recording state is malformed; remove it and try again")?;
     let language = lines.next().unwrap_or("auto").to_owned();
-    Ok(Some(Recording { pid, wav, language }))
+    let script = lines.next().unwrap_or("native").to_owned();
+    Ok(Some(Recording {
+        pid,
+        wav,
+        language,
+        script,
+    }))
 }
 
 fn write_recording(recording: &Recording) -> Result<(), String> {
@@ -146,10 +158,11 @@ fn write_recording(recording: &Recording) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|error| format!("cannot create runtime directory: {error}"))?;
     let temporary = dir.join(format!("recording.state.{}", std::process::id()));
     let content = format!(
-        "{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n",
         recording.pid,
         recording.wav.display(),
-        recording.language
+        recording.language,
+        recording.script
     );
     fs::write(&temporary, content).map_err(|error| format!("cannot write state: {error}"))?;
     fs::rename(temporary, path).map_err(|error| format!("cannot save state: {error}"))
@@ -163,7 +176,7 @@ fn clear_recording() -> Result<(), String> {
     }
 }
 
-fn start_recording(language: &str) -> Result<(), String> {
+fn start_recording(language: &str, script: &str) -> Result<(), String> {
     if let Some(existing) = read_recording()? {
         if is_capture_process(&existing) {
             return Err("already recording; run `boli stop` or `boli cancel`".into());
@@ -208,6 +221,7 @@ fn start_recording(language: &str) -> Result<(), String> {
         pid: child.id() as i32,
         wav,
         language: language.to_owned(),
+        script: script.to_owned(),
     };
     if let Err(error) = write_recording(&recording) {
         signal(recording.pid, 15);
@@ -247,7 +261,8 @@ fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
         return Err("recording is empty; check the microphone and audio permissions".into());
     }
 
-    let result = transcribe(&recording.wav, &recording.language);
+    let result = transcribe(&recording.wav, &recording.language)
+        .and_then(|text| transform_script(text, &recording.script));
     let _ = fs::remove_file(recording.wav);
     let text = result?;
     deliver(&text);
@@ -298,6 +313,45 @@ fn transcribe_with_command(command: &OsStr, wav: &Path, language: &str) -> Resul
     Ok(text)
 }
 
+fn transform_script(text: String, script: &str) -> Result<String, String> {
+    if script == "native" {
+        return Ok(text);
+    }
+    require("uconv")?;
+    transform_script_with_command(&text, OsStr::new("uconv"))
+}
+
+fn transform_script_with_command(text: &str, command: &OsStr) -> Result<String, String> {
+    let mut child = Command::new(command)
+        .args(["-x", "Any-Latin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("cannot start ICU transliterator: {error}"))?;
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .ok_or("ICU transliterator stdin unavailable")?
+        .write_all(text.as_bytes())
+        .map_err(|error| format!("cannot send text to ICU transliterator: {error}"))?;
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("cannot read ICU transliterator output: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "ICU transliteration failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if text.is_empty() {
+        return Err("ICU transliteration returned no text".into());
+    }
+    Ok(text)
+}
+
 fn deliver(text: &str) {
     if tool_exists("wtype")
         && Command::new("wtype")
@@ -341,6 +395,7 @@ fn doctor() -> Result<(), String> {
         ("voxtype", "local GGUF transcription"),
         ("wtype", "Wayland text injection"),
         ("wl-copy", "Wayland clipboard fallback"),
+        ("uconv", "optional multilingual Latin transliteration"),
     ];
     let mut failed = false;
     for (binary, purpose) in checks {
@@ -444,6 +499,12 @@ mod tests {
     }
 
     #[test]
+    fn native_script_is_left_untouched() {
+        let text = "नमस्ते мир 你好".to_owned();
+        assert_eq!(transform_script(text.clone(), "native").unwrap(), text);
+    }
+
+    #[test]
     fn absent_language_uses_auto() {
         let args = vec!["--paste".to_owned()];
         assert_eq!(option_value(&args, "--language").unwrap_or("auto"), "auto");
@@ -465,7 +526,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn local_backend_command_returns_only_transcript() {
-        let dir = env::temp_dir().join(format!("boli-test-{}", std::process::id()));
+        let dir = test_dir();
         fs::create_dir_all(&dir).unwrap();
         let command = dir.join("fake-voxtype");
         let audio = dir.join("sample.wav");
@@ -481,5 +542,32 @@ mod tests {
         assert_eq!(result, "Hello there.");
 
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn latin_script_uses_configured_transliterator() {
+        let dir = test_dir();
+        fs::create_dir_all(&dir).unwrap();
+        let command = dir.join("fake-uconv");
+        fs::write(
+            &command,
+            "#!/bin/sh\ncat >/dev/null\nprintf 'namaste duniyā'\n",
+        )
+        .unwrap();
+        fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let result = transform_script_with_command("नमस्ते दुनिया", command.as_os_str()).unwrap();
+        assert_eq!(result, "namaste duniyā");
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn test_dir() -> PathBuf {
+        env::temp_dir().join(format!(
+            "boli-test-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("unnamed")
+        ))
     }
 }
