@@ -105,5 +105,6 @@ changing capture and delivery.
 
 The market and model decision record is in [`docs/research.md`](docs/research.md);
 the first-slice architecture is in [`docs/architecture.md`](docs/architecture.md).
+The reproducible WER/CER/RTF harness is described in [`bench/README.md`](bench/README.md).
 Accuracy and resource numbers will be published only after Boli benchmarks them
 on a documented machine and dataset.

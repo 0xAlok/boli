@@ -2,4 +2,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo fmt --check
-cargo test
+cargo test --locked
+python3 -m unittest discover -s bench/tests

@@ -8,6 +8,7 @@ benchmark.
 - `cargo fmt --check`
 - `cargo test --locked` — 9 unit tests
 - `cargo clippy --locked --all-targets -- -D warnings`
+- `python3 -m unittest discover -s bench/tests` — evaluation metrics and harness
 - `bin/build` — optimized release binary
 
 Tests cover CLI option handling, language validation, output parsing for the
