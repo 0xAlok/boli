@@ -11,11 +11,11 @@ use std::{
 const HELP: &str = r#"Boli — local voice typing for Linux
 
 USAGE:
-  boli start [--language CODE] [--script native|latin]
+  boli start [--language CODE] [--script native|latin|hinglish]
   boli stop
   boli cancel
-  boli toggle [--language CODE] [--script native|latin]
-  boli transcribe FILE [--language CODE] [--script native|latin] [--paste]
+  boli toggle [--language CODE] [--script native|latin|hinglish]
+  boli transcribe FILE [--language CODE] [--script native|latin|hinglish] [--paste]
   boli status
   boli doctor
 
@@ -24,10 +24,11 @@ selects a cloud engine. Recording uses ffmpeg's PulseAudio input.
 
 OPTIONS:
   --language CODE   ASR language hint (default: auto)
-  --script MODE     Preserve native script (default) or transliterate to Latin
+  --script MODE     native (default), multilingual latin, or Roman Hinglish
   --paste           Type the result into the focused app; copy if unavailable
   -h, --help        Show this help
   -V, --version     Show version"#;
+const HINGLISH_SCRIPT: &str = include_str!("../share/hinglish.py");
 
 #[derive(Debug)]
 struct Recording {
@@ -62,8 +63,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "language must be `auto` or a short language code (letters, digits, `-`)".into(),
         );
     }
-    if !matches!(script, "native" | "latin") {
-        return Err("script must be `native` or `latin`".into());
+    if !matches!(script, "native" | "latin" | "hinglish") {
+        return Err("script must be `native`, `latin`, or `hinglish`".into());
     }
     match command {
         "start" => start_recording(language, script),
@@ -313,40 +314,51 @@ fn transcribe_with_command(command: &OsStr, wav: &Path, language: &str) -> Resul
 }
 
 fn transform_script(text: String, script: &str) -> Result<String, String> {
-    if script == "native" {
-        return Ok(text);
+    match script {
+        "native" => Ok(text),
+        "latin" => {
+            require("uconv")?;
+            transform_script_with_command(&text, OsStr::new("uconv"), &["-x", "Any-Latin"])
+        }
+        "hinglish" => {
+            require("python3")?;
+            transform_script_with_command(&text, OsStr::new("python3"), &["-c", HINGLISH_SCRIPT])
+        }
+        _ => Err(format!("unsupported script mode '{script}'")),
     }
-    require("uconv")?;
-    transform_script_with_command(&text, OsStr::new("uconv"))
 }
 
-fn transform_script_with_command(text: &str, command: &OsStr) -> Result<String, String> {
+fn transform_script_with_command(
+    text: &str,
+    command: &OsStr,
+    args: &[&str],
+) -> Result<String, String> {
     let mut child = Command::new(command)
-        .args(["-x", "Any-Latin"])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("cannot start ICU transliterator: {error}"))?;
+        .map_err(|error| format!("cannot start text transliterator: {error}"))?;
     use std::io::Write;
     child
         .stdin
         .take()
-        .ok_or("ICU transliterator stdin unavailable")?
+        .ok_or("text transliterator stdin unavailable")?
         .write_all(text.as_bytes())
         .map_err(|error| format!("cannot send text to ICU transliterator: {error}"))?;
     let output = child
         .wait_with_output()
-        .map_err(|error| format!("cannot read ICU transliterator output: {error}"))?;
+        .map_err(|error| format!("cannot read text transliterator output: {error}"))?;
     if !output.status.success() {
         return Err(format!(
-            "ICU transliteration failed: {}",
+            "text transliteration failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     if text.is_empty() {
-        return Err("ICU transliteration returned no text".into());
+        return Err("text transliterator returned no text".into());
     }
     Ok(text)
 }
@@ -395,6 +407,7 @@ fn doctor() -> Result<(), String> {
         ("wtype", "Wayland text injection"),
         ("wl-copy", "Wayland clipboard fallback"),
         ("uconv", "optional multilingual Latin transliteration"),
+        ("python3", "optional Roman Hinglish transliteration"),
     ];
     let mut failed = false;
     for (binary, purpose) in checks {
@@ -556,10 +569,18 @@ mod tests {
         .unwrap();
         fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
 
-        let result = transform_script_with_command("नमस्ते दुनिया", command.as_os_str()).unwrap();
+        let result =
+            transform_script_with_command("नमस्ते दुनिया", command.as_os_str(), &["-x", "Any-Latin"])
+                .unwrap();
         assert_eq!(result, "namaste duniyā");
 
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn hindi_mode_outputs_roman_hinglish() {
+        let result = transform_script("नमस्ते दुनिया".to_owned(), "hinglish").unwrap();
+        assert_eq!(result, "namaste duniya");
     }
 
     fn test_dir() -> PathBuf {

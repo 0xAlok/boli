@@ -21,12 +21,14 @@ Boli at idle; the local ASR process is started only after a recording.
   to `wl-copy`
 - Direct file transcription for testing and scripts
 - Optional ICU transliteration to Latin script across supported scripts
+- A Roman Hinglish mode for Hindi text, using a bundled transliterator
 - No UI process, telemetry, cloud fallback, or always-loaded model
 
 Native-script transcription is the default. `--script latin` uses ICU's
 `Any-Latin` transliterator for multilingual script-to-Latin conversion. This
 is a general transliteration, not a promise of colloquial Roman Hinglish
-spellings. Install `icu`/`icu-devtools` to provide `uconv` for this option.
+spellings. `--script hinglish` is the Hindi-specific casual Roman form. Install
+`icu`/`icu-devtools` for `latin`; Python 3 is needed only for `hinglish`.
 
 ## Requirements
 
@@ -60,6 +62,7 @@ boli stop
 
 boli transcribe sample.wav --language hi
 boli transcribe sample.wav --language hi --script latin
+boli transcribe sample.wav --language hi --script hinglish
 boli transcribe sample.wav --paste
 ```
 
@@ -93,7 +96,6 @@ changing capture and delivery.
 ## Roadmap
 
 - Configurable input device, duration limit, and output strategy
-- Romanization as an optional output transform, independent of ASR language
 - Add a standalone multilingual backend and publish exact model/runtime setup
 - Build a reproducible WER/CER and resource benchmark on public evaluation data
 - Hold-to-talk / resident service, if the lighter compositor-triggered flow

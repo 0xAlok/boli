@@ -6,12 +6,12 @@ benchmark.
 ## Automated checks
 
 - `cargo fmt --check`
-- `cargo test --locked` — 8 unit tests
+- `cargo test --locked` — 9 unit tests
 - `cargo clippy --locked --all-targets -- -D warnings`
 - `bin/build` — optimized release binary
 
 Tests cover CLI option handling, language validation, output parsing for the
-Voxtype command, and the local transliterator adapter with fake executables.
+Voxtype command, and both transliterator adapters with fake and local runtimes.
 
 ## Local Linux smoke tests
 
