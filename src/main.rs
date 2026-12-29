@@ -287,7 +287,6 @@ fn transcribe_with_command(command: &OsStr, wav: &Path, language: &str) -> Resul
             "gguf",
             "--gguf-language",
             language,
-            "--no-vad",
         ])
         .arg("transcribe")
         .arg(wav)

@@ -15,6 +15,8 @@ Boli at idle; the local ASR process is started only after a recording.
 - 16 kHz mono recording through `ffmpeg` and PulseAudio/PipeWire-Pulse
 - Local transcription through Voxtype's configured GGUF model (Qwen3-ASR 0.6B
   on the developer machine)
+- The Qwen3-ASR 0.6B family lists 30 languages, including Hindi, English,
+  Chinese, Arabic, Japanese, Korean, and major European languages
 - Automatically type into the focused Wayland app with `wtype`, falling back
   to `wl-copy`
 - Direct file transcription for testing and scripts
@@ -43,7 +45,10 @@ first, then verify with `voxtype doctor` and `voxtype info models`.
 ```sh
 bin/build
 bin/test
+bin/install
 ```
+
+`bin/install` installs the release binary to `~/.local/bin` by default.
 
 ## Usage
 

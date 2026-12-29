@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cargo install --path "$root" --root "${CARGO_INSTALL_ROOT:-$HOME/.local}" --locked --force
