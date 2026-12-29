@@ -77,9 +77,16 @@ For a toggle hotkey in Hyprland, add a binding such as:
 bind = SUPER, X, exec, boli toggle
 ```
 
+For hold-to-talk, bind key-down and key-up separately:
+
+```ini
+bind  = SUPER, X, exec, boli start --language auto
+bindr = SUPER, X, exec, boli stop
+```
+
 Choose a key that doesn't collide with your existing bindings. `toggle` is
-press-to-start / press-to-stop; hold-to-talk and a resident daemon are not in
-this first slice.
+useful on compositors without a release binding. Boli stays out of memory
+between key events; only the lightweight capture process persists during speech.
 
 ## Architecture
 
@@ -98,8 +105,6 @@ changing capture and delivery.
 - Configurable input device, duration limit, and output strategy
 - Add a standalone multilingual backend and publish exact model/runtime setup
 - Build a reproducible WER/CER and resource benchmark on public evaluation data
-- Hold-to-talk / resident service, if the lighter compositor-triggered flow
-  proves insufficient
 
 ## Research
 
