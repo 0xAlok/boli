@@ -1,0 +1,98 @@
+# Boli
+
+**Offline-first voice typing for Linux.** Start a recording, speak, stop, and
+Boli transcribes locally and types into the focused app. No model is loaded by
+Boli at idle; the local ASR process is started only after a recording.
+
+> Early MVP: Boli currently uses Voxtype's local GGUF transcription engine as
+> its ASR adapter. This keeps the first version small and uses an existing
+> inference runtime rather than adding another copy of a large model to RAM.
+> The adapter is local-only; Boli passes `--source local --engine gguf`.
+
+## What works
+
+- `boli start`, `boli stop`, `boli cancel`, and a compositor-friendly `boli toggle`
+- 16 kHz mono recording through `ffmpeg` and PulseAudio/PipeWire-Pulse
+- Local transcription through Voxtype's configured GGUF model (Qwen3-ASR 0.6B
+  on the developer machine)
+- Automatically type into the focused Wayland app with `wtype`, falling back
+  to `wl-copy`
+- Direct file transcription for testing and scripts
+- No UI process, telemetry, cloud fallback, or always-loaded model
+
+Native-script transcription is the first output mode. Romanization and other
+language-aware text transformations are not implemented yet; see the roadmap.
+
+## Requirements
+
+- Linux with `XDG_RUNTIME_DIR`
+- Rust toolchain to build
+- `ffmpeg` with PulseAudio input
+- [Voxtype](https://github.com/peteonrails/voxtype) built with the GGUF engine,
+  plus a compatible local GGUF model
+- `wtype` for automatic Wayland typing; `wl-copy` is the clipboard fallback
+
+The app doesn't download models. Install or configure a local model in Voxtype
+first, then verify with `voxtype doctor` and `voxtype info models`.
+
+## Build and test
+
+```sh
+bin/build
+bin/test
+```
+
+## Usage
+
+```sh
+boli doctor
+boli start --language auto
+# speak...
+boli stop
+
+boli transcribe sample.wav --language hi
+boli transcribe sample.wav --paste
+```
+
+`stop` types the transcript with `wtype` where possible. If typing isn't
+available it copies the transcript and prints a diagnostic. The recording is
+stored under `$XDG_RUNTIME_DIR/boli`, in a directory with mode `0700`, and
+removed after successful or cancelled processing.
+
+For a toggle hotkey in Hyprland, add a binding such as:
+
+```ini
+bind = SUPER, X, exec, boli toggle
+```
+
+Choose a key that doesn't collide with your existing bindings. `toggle` is
+press-to-start / press-to-stop; hold-to-talk and a resident daemon are not in
+this first slice.
+
+## Architecture
+
+```text
+compositor / CLI -> ffmpeg capture -> Voxtype local GGUF adapter
+                                  -> wtype / wl-copy
+```
+
+The CLI is intentionally small and event-driven. Inference happens only after
+the user stops recording. The ASR command is isolated in `transcribe()` so a
+standalone `transcribe.cpp` or another local adapter can replace it without
+changing capture and delivery.
+
+## Roadmap
+
+- Configurable input device, duration limit, and output strategy
+- Romanization as an optional output transform, independent of ASR language
+- Add a standalone multilingual backend and publish exact model/runtime setup
+- Build a reproducible WER/CER and resource benchmark on public evaluation data
+- Hold-to-talk / resident service, if the lighter compositor-triggered flow
+  proves insufficient
+
+## Research
+
+The market and model decision record is in [`docs/research.md`](docs/research.md);
+the first-slice architecture is in [`docs/architecture.md`](docs/architecture.md).
+Accuracy and resource numbers will be published only after Boli benchmarks them
+on a documented machine and dataset.
