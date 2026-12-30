@@ -5,7 +5,8 @@ Boli transcribes locally and types into the focused app. No model is loaded by
 Boli at idle; the local ASR process is started only after a recording.
 
 > Linux MVP with two local backends: Voxtype GGUF by default and an opt-in
-> native TinyASR build. The TinyASR path does not require Voxtype.
+> native TinyASR build. The TinyASR path does not require Voxtype. An
+> [ARM64 Android prototype](android/README.md) uses the same Rust decoder.
 
 ## What works
 

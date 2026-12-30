@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+root=$PWD
+export JAVA_HOME="${JAVA_HOME:?Set JAVA_HOME to a JDK 17 installation}"
+export PATH="$JAVA_HOME/bin:$PATH"
+sdk="${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to the Android SDK}"
+ndk="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the Android NDK}"
+tools="${ANDROID_BUILD_TOOLS:-$sdk/build-tools/35.0.0}"
+android_jar="$sdk/platforms/android-35/android.jar"
+target=aarch64-linux-android
+output="$root/target/android"
+
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${ANDROID_LINKER:-$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang}"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="${CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:-} -C link-arg=-Wl,-z,max-page-size=16384"
+for path in "$android_jar" "$tools/aapt2" "$tools/d8" "$tools/zipalign" "$tools/apksigner" \
+    "$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER" "$JAVA_HOME/bin/javac"; do
+    if [[ ! -f "$path" ]]; then
+        echo "Missing Android build dependency: $path" >&2
+        exit 1
+    fi
+done
+
+cargo build --locked --release --lib --features android --target "$target" --target-dir "$root/target"
+mkdir -p "$output"
+stage="$(mktemp -d "$output/package.XXXXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+mkdir -p "$stage/classes" "$stage/lib/arm64-v8a"
+cp "$root/target/$target/release/libboli.so" "$stage/lib/arm64-v8a/"
+cargo metadata --locked --format-version 1 --features android --filter-platform "$target" \
+    | python3 -c '
+import json
+from pathlib import Path
+from shutil import copyfile
+import sys
+
+output = Path(sys.argv[1]) / "assets" / "licenses"
+metadata = json.load(sys.stdin)
+resolved = {node["id"] for node in metadata["resolve"]["nodes"]}
+for package in metadata["packages"]:
+    if package["id"] not in resolved:
+        continue
+    source = Path(package["manifest_path"]).parent
+    for path in source.iterdir():
+        if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "COPYRIGHT", "NOTICE")):
+            destination = output / "{name}-{version}".format(**package) / path.name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            copyfile(path, destination)
+' "$stage"
+
+javac --release 8 -classpath "$android_jar" -d "$stage/classes" android/src/app/boli/*.java
+jar cf "$stage/classes.jar" -C "$stage/classes" .
+"$tools/d8" --min-api 26 --lib "$android_jar" --output "$stage" "$stage/classes.jar"
+"$tools/aapt2" link -I "$android_jar" --manifest android/AndroidManifest.xml -o "$stage/unaligned.apk"
+(cd "$stage" && zip -q -0 unaligned.apk classes.dex lib/arm64-v8a/libboli.so)
+(cd "$stage" && zip -qr unaligned.apk assets/licenses)
+"$tools/zipalign" -P 16 -f 4 "$stage/unaligned.apk" "$stage/aligned.apk"
+
+keystore="${ANDROID_DEBUG_KEYSTORE:-$output/debug.keystore}"
+if [[ ! -f "$keystore" ]]; then
+    keytool -genkeypair -keystore "$keystore" -storepass android -keypass android \
+        -alias androiddebugkey -dname "CN=Android Debug" -keyalg RSA -keysize 2048 -validity 10000
+fi
+"$tools/apksigner" sign --ks "$keystore" --ks-key-alias androiddebugkey \
+    --ks-pass pass:android --key-pass pass:android \
+    --out "$stage/boli-debug.apk" "$stage/aligned.apk"
+"$tools/apksigner" verify "$stage/boli-debug.apk"
+"$tools/zipalign" -c -P 16 4 "$stage/boli-debug.apk"
+mv "$stage/boli-debug.apk" "$output/boli-debug.apk"
+echo "$output/boli-debug.apk"

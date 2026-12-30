@@ -51,3 +51,17 @@ The smoke test does not establish Hindi–English code-switching accuracy.
   after cancellation, file cleanup, direct delivery with the same window, and
   clipboard fallback when the target changes. It substitutes external
   executables and runs without a Wayland session.
+
+## Android prototype
+
+- Cross-built and signed `target/android/boli-debug.apk` with JDK 17, SDK
+  Platform 35, Build Tools 35.0.0, and NDK r27c. `apksigner verify` passed,
+  `zipalign -c -P 16 4` passed, and ELF load segments report `0x4000` alignment.
+  Package inspection reports `arm64-v8a` and only the `RECORD_AUDIO` permission.
+- A host JVM sent the pinned English speech fixture as PCM16 through the same
+  JNI function the APK uses. It returned the expected phrase and rejected a
+  sample count larger than the Java array. The Linux CLI produced the same
+  transcript after the shared-core extraction.
+- `adb devices -l` listed no device. Offline microphone capture, clipboard/share
+  delivery, and device latency and PSS have not been measured. Follow the
+  [physical-device check](../android/README.md#physical-device-check) for those.

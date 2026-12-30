@@ -28,3 +28,22 @@ jobs:
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Test TinyASR build
         run: cargo test --locked --features tinyasr
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Android build dependencies
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          rustup target add aarch64-linux-android
+      - name: Build and verify ARM64 debug APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          bin/build-android
+      - uses: actions/upload-artifact@v6
+        with:
+          name: boli-android-arm64-debug
+          path: target/android/boli-debug.apk
+          if-no-files-found: error
