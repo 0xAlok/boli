@@ -102,13 +102,32 @@ bind = SUPER, X, exec, boli toggle
 For hold-to-talk, bind key-down and key-up separately:
 
 ```ini
-bind  = SUPER, X, exec, boli start --language auto
-bindr = SUPER, X, exec, boli stop
+bind  = , F9, exec, boli start --overlay
+bindr = , F9, exec, boli stop --if-recording
+bindn = , Escape, exec, boli cancel --if-recording
 ```
 
-Choose a key that doesn't collide with your existing bindings. `toggle` is
-useful on compositors without a release binding. Boli stays out of memory
-between key events; only the lightweight capture process persists during speech.
+On Omarchy with Lua bindings, the equivalent hold shortcut is:
+
+```lua
+o.bind_hold("F9", "Start Boli dictation", "boli start --overlay",
+  "Stop Boli dictation", "boli stop --if-recording")
+o.bind("Escape", "Cancel Boli dictation", "boli cancel --if-recording",
+  { non_consuming = true, transparent = true })
+```
+
+To use a dedicated Right Alt on Omarchy, use `"ALT + Alt_R"` instead of `"F9"`
+and pass `{ ignore_mods = true }` as the final `o.bind_hold` argument. Choose a key
+that does not conflict with another dictation tool, and use a different shortcut
+if Right Alt serves as AltGr on your layout. Use `--overlay` with `toggle` if you
+prefer press-to-start and press-to-stop.
+
+The optional overlay requires Hyprland and `quickshell`. It uses mic levels from
+the same capture stream, leaves focus in the current app, and switches to
+“Transcribing…” on release. If another window is focused when the result is
+ready, Boli copies it instead of typing there. Escape cancels while recording;
+the sample binding passes Escape through to the focused app. The capture,
+overlay and model processes run on demand.
 
 ## Architecture
 
@@ -125,7 +144,7 @@ changing capture and delivery.
 ## Roadmap
 
 - Configurable input device, duration limit, and output strategy
-- Listening overlay, streaming previews, and native cross-device adapters
+- Streaming text previews and native cross-device adapters
 - Build a reproducible WER/CER and resource benchmark on public evaluation data
 
 ## Research

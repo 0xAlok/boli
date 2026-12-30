@@ -8,16 +8,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod overlay;
 #[cfg(feature = "tinyasr")]
 mod tiny;
 
 const HELP: &str = r#"Boli — local voice typing for Linux
 
 USAGE:
-  boli start [--language CODE] [--script native|latin|hinglish]
-  boli stop
-  boli cancel
-  boli toggle [--language CODE] [--script native|latin|hinglish]
+  boli start [--language CODE] [--script native|latin|hinglish] [--overlay]
+  boli stop [--if-recording]
+  boli cancel [--if-recording]
+  boli toggle [--language CODE] [--script native|latin|hinglish] [--overlay]
   boli transcribe FILE [--language CODE] [--script native|latin|hinglish] [--paste]
   boli status
   boli doctor
@@ -28,6 +29,8 @@ selects a cloud engine. Recording uses ffmpeg's PulseAudio input.
 OPTIONS:
   --language CODE   ASR language hint (default: auto)
   --backend NAME    voxtype (default), or tinyasr with an explicit language
+  --overlay         Show a live mic meter on Hyprland (requires Quickshell)
+  --if-recording    Let an idle stop or cancel succeed
   --script MODE     native (default), multilingual latin, or Roman Hinglish
   --paste           Type the result into the focused app; copy if unavailable
   -h, --help        Show this help
@@ -41,10 +44,26 @@ struct Recording {
     language: String,
     script: String,
     backend: String,
+    overlay: bool,
+    window: Option<String>,
 }
 
 fn main() {
-    if let Err(error) = run(env::args().skip(1).collect()) {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let started_with_overlay = args.iter().any(|arg| arg == "--overlay");
+    let finishing_overlay = args.first().is_some_and(|arg| arg == "stop")
+        && read_recording()
+            .ok()
+            .flatten()
+            .is_some_and(|recording| recording.overlay);
+    if let Err(error) = run(args) {
+        if (started_with_overlay || finishing_overlay) && tool_exists("notify-send") {
+            let _ = Command::new("notify-send")
+                .args(["--app-name=Boli", "Dictation failed"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+        }
         eprintln!("boli: {error}");
         std::process::exit(1);
     }
@@ -64,6 +83,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let language = option_value(&args[1..], "--language").unwrap_or("auto");
     let script = option_value(&args[1..], "--script").unwrap_or("native");
     let backend = option_value(&args[1..], "--backend").unwrap_or("voxtype");
+    let show_overlay = args.iter().any(|arg| arg == "--overlay");
     if !valid_language(language) {
         return Err(
             "language must be `auto` or a short language code (letters, digits, `-`)".into(),
@@ -89,10 +109,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
             lock.try_lock()
                 .map_err(|error| format!("recording control is busy: {error}"))?;
             match command {
+                "stop" | "cancel"
+                    if args.iter().any(|arg| arg == "--if-recording")
+                        && read_recording()?.is_none() =>
+                {
+                    Ok(())
+                }
                 "stop" => stop_recording(true),
                 "cancel" => stop_recording(false),
                 "toggle" if read_recording()?.is_some() => stop_recording(true),
-                _ => start_recording(language, script, backend),
+                _ => start_recording(language, script, backend, show_overlay),
             }
         }
         "transcribe" => {
@@ -102,7 +128,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 .ok_or("transcribe needs a WAV file path")?;
             let text = transform_script(transcribe(Path::new(file), language, backend)?, script)?;
             if args.iter().any(|arg| arg == "--paste") {
-                deliver(&text);
+                deliver(&text, true);
             } else {
                 println!("{text}");
             }
@@ -171,12 +197,19 @@ fn read_recording() -> Result<Option<Recording>, String> {
     let language = lines.next().unwrap_or("auto").to_owned();
     let script = lines.next().unwrap_or("native").to_owned();
     let backend = lines.next().unwrap_or("voxtype").to_owned();
+    let overlay = lines.next() == Some("overlay");
+    let window = lines
+        .next()
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned);
     Ok(Some(Recording {
         pid,
         wav,
         language,
         script,
         backend,
+        overlay,
+        window,
     }))
 }
 
@@ -186,12 +219,14 @@ fn write_recording(recording: &Recording) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|error| format!("cannot create runtime directory: {error}"))?;
     let temporary = dir.join(format!("recording.state.{}", std::process::id()));
     let content = format!(
-        "{}\n{}\n{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
         recording.pid,
         recording.wav.display(),
         recording.language,
         recording.script,
-        recording.backend
+        recording.backend,
+        if recording.overlay { "overlay" } else { "" },
+        recording.window.as_deref().unwrap_or("")
     );
     fs::write(&temporary, content).map_err(|error| format!("cannot write state: {error}"))?;
     fs::rename(temporary, path).map_err(|error| format!("cannot save state: {error}"))
@@ -205,13 +240,24 @@ fn clear_recording() -> Result<(), String> {
     }
 }
 
-fn start_recording(language: &str, script: &str, backend: &str) -> Result<(), String> {
+fn start_recording(
+    language: &str,
+    script: &str,
+    backend: &str,
+    show_overlay: bool,
+) -> Result<(), String> {
     if read_recording()?.is_some() {
         return Err("a recording is pending; run `boli stop` or `boli cancel`".into());
     }
 
     require("ffmpeg")?;
     check_backend(backend, language)?;
+    if show_overlay {
+        require("quickshell")?;
+        if env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
+            return Err("--overlay requires a Hyprland session".into());
+        }
+    }
     let dir = runtime_dir()?;
     fs::create_dir_all(&dir)
         .map_err(|error| format!("cannot create runtime directory: {error}"))?;
@@ -219,16 +265,29 @@ fn start_recording(language: &str, script: &str, backend: &str) -> Result<(), St
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
         .map_err(|error| format!("cannot secure runtime directory: {error}"))?;
     let wav = dir.join(format!("capture-{}.wav", std::process::id()));
-    let child = Command::new("ffmpeg")
+    let overlay = overlay::Overlay::for_capture(&wav);
+    let mut capture = Command::new("ffmpeg");
+    capture.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-f",
+        "pulse",
+        "-i",
+        "default",
+    ]);
+    if show_overlay {
+        let meter = overlay
+            .create_meter()
+            .map_err(|error| format!("cannot open mic meter: {error}"))?;
+        capture.args(["-af", overlay::LEVEL_FILTER]).stdout(meter);
+    } else {
+        capture.stdout(Stdio::null());
+    }
+    let window = show_overlay.then(overlay::active_window).flatten();
+    let child = match capture
         .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-f",
-            "pulse",
-            "-i",
-            "default",
             "-ac",
             "1",
             "-ar",
@@ -241,10 +300,15 @@ fn start_recording(language: &str, script: &str, backend: &str) -> Result<(), St
         ])
         .arg(&wav)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|error| format!("cannot start ffmpeg: {error}"))?;
+    {
+        Ok(child) => child,
+        Err(error) => {
+            overlay.close();
+            return Err(format!("cannot start ffmpeg: {error}"));
+        }
+    };
 
     let recording = Recording {
         pid: child.id() as i32,
@@ -252,10 +316,17 @@ fn start_recording(language: &str, script: &str, backend: &str) -> Result<(), St
         language: language.to_owned(),
         script: script.to_owned(),
         backend: backend.to_owned(),
+        overlay: show_overlay,
+        window,
     };
     if let Err(error) = write_recording(&recording) {
         signal(recording.pid, 15);
+        overlay.close();
         return Err(error);
+    }
+    if show_overlay && let Err(error) = overlay.start(&dir) {
+        overlay.close();
+        eprintln!("boli: recording without the overlay: {error}");
     }
     println!("recording");
     Ok(())
@@ -263,6 +334,9 @@ fn start_recording(language: &str, script: &str, backend: &str) -> Result<(), St
 
 fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
     let recording = read_recording()?.ok_or("not recording")?;
+    let overlay = recording
+        .overlay
+        .then(|| overlay::Overlay::for_capture(&recording.wav));
     if is_capture_process(&recording) {
         signal(recording.pid, if transcribe_audio { 2 } else { 15 });
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -276,21 +350,37 @@ fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
     clear_recording()?;
 
     if !transcribe_audio {
+        if let Some(overlay) = overlay {
+            overlay.close();
+        }
         let _ = fs::remove_file(recording.wav);
         println!("cancelled");
         return Ok(());
     }
     if !recording.wav.is_file() || fs::metadata(&recording.wav).map(|m| m.len()).unwrap_or(0) <= 44
     {
+        if let Some(overlay) = overlay {
+            overlay.close();
+        }
         let _ = fs::remove_file(recording.wav);
         return Err("recording is empty; check the microphone and audio permissions".into());
     }
 
+    if let Some(overlay) = &overlay {
+        let _ = overlay.set_phase("transcribing");
+    }
     let result = transcribe(&recording.wav, &recording.language, &recording.backend)
         .and_then(|text| transform_script(text, &recording.script));
     let _ = fs::remove_file(recording.wav);
+    if let Some(overlay) = overlay {
+        overlay.close();
+    }
     let text = result?;
-    deliver(&text);
+    let same_window = !recording.overlay
+        || recording
+            .window
+            .is_some_and(|window| overlay::active_window().as_deref() == Some(&window));
+    deliver(&text, same_window);
     println!("{text}");
     Ok(())
 }
@@ -410,9 +500,11 @@ fn transform_script_with_command(
     Ok(text)
 }
 
-fn deliver(text: &str) {
-    if tool_exists("wtype")
+fn deliver(text: &str, can_type: bool) {
+    if can_type
+        && tool_exists("wtype")
         && Command::new("wtype")
+            .arg("--")
             .arg(text)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -455,6 +547,7 @@ fn doctor(backend: &str, language: &str) -> Result<(), String> {
         ("wl-copy", "Wayland clipboard fallback"),
         ("uconv", "optional multilingual Latin transliteration"),
         ("python3", "optional Roman Hinglish transliteration"),
+        ("quickshell", "optional Hyprland listening overlay"),
     ];
     let mut failed = false;
     for (binary, purpose) in checks {

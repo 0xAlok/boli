@@ -37,3 +37,17 @@ adapter used the pinned upstream runtime, English pack, and Silero VAD
 described in [the research note](tinyasr.md). TinyASR's feature build
 passes 10 Rust tests, including transcript assembly across chunk boundaries.
 The smoke test does not establish Hindi–English code-switching accuracy.
+
+## Hyprland listening overlay
+
+- A live Wayland test inspected the `boli-listening` layer and checked that the
+  focused window stayed unchanged. Screenshots confirmed that mic activity lit
+  the level meter and a phase update displayed “Transcribing…”.
+- The full runtime smoke test fed an English speech fixture through FFmpeg at
+  a controlled rate, rendered the actual overlay, decoded with TinyASR, and
+  checked delivery with a mock typer. The overlay closed and its WAV and meter
+  files were removed. This test did not type into a user's app.
+- The automated lifecycle test verifies cancellation, idempotent key release
+  after cancellation, file cleanup, direct delivery with the same window, and
+  clipboard fallback when the target changes. It substitutes external
+  executables and runs without a Wayland session.
