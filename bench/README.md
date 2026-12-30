@@ -80,6 +80,8 @@ python3 bench/compare_conversations.py /tmp/boli-eval/manifest.tsv \
 Use `--tiny-beam 1` for greedy TinyASR decoding, or pass a smaller Qwen
 GGUF checkpoint through `--qwen-model` to measure that profile. Keep
 `--qwen-backend cpu` for comparisons against the v1 baseline.
+See the [resource tuning follow-up](../docs/resource-tuning-v1.md) for the
+full 48-clip rerun using greedy decoding and Qwen Q4.
 
 Choose CPU IDs from distinct physical cores if available (`lscpu -p=CPU,CORE,SOCKET`).
 Each clip runs in a fresh process with an explicit language hint (`hi` for
