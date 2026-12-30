@@ -5,3 +5,18 @@ version = 4
 [[package]]
 name = "boli"
 version = "0.1.0"
+dependencies = [
+ "hound",
+ "tinyasr",
+]
+
+[[package]]
+name = "hound"
+version = "3.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
+source = "git+https://github.com/dkaraush/tinyasr?rev=c2e03f26442ab2e4b9e14c3919a85eede2f86d84#c2e03f26442ab2e4b9e14c3919a85eede2f86d84"

@@ -4,10 +4,8 @@
 Boli transcribes locally and types into the focused app. No model is loaded by
 Boli at idle; the local ASR process is started only after a recording.
 
-> Early MVP: Boli currently uses Voxtype's local GGUF transcription engine as
-> its ASR adapter. This keeps the first version small and uses an existing
-> inference runtime rather than adding another copy of a large model to RAM.
-> The adapter is local-only; Boli passes `--source local --engine gguf`.
+> Linux MVP with two local backends: Voxtype GGUF by default and an opt-in
+> native TinyASR build. The TinyASR path does not require Voxtype.
 
 ## What works
 
@@ -35,12 +33,12 @@ spellings. `--script hinglish` is the Hindi-specific casual Roman form. Install
 - Linux with `XDG_RUNTIME_DIR`
 - Rust toolchain to build
 - `ffmpeg` with PulseAudio input
-- [Voxtype](https://github.com/peteonrails/voxtype) built with the GGUF engine,
-  plus a compatible local GGUF model
+- For the default backend, [Voxtype](https://github.com/peteonrails/voxtype)
+  built with the GGUF engine plus a compatible local GGUF model
 - `wtype` for automatic Wayland typing; `wl-copy` is the clipboard fallback
 
-The app doesn't download models. Install or configure a local model in Voxtype
-first, then verify with `voxtype doctor` and `voxtype info models`.
+The app doesn't download models. For the Voxtype backend, configure a local
+model in Voxtype first, then verify with `voxtype doctor` and `voxtype info models`.
 
 ## Build and test
 
@@ -51,6 +49,29 @@ bin/install
 ```
 
 `bin/install` installs the release binary to `~/.local/bin` by default.
+
+## Try TinyASR
+
+Build the optional backend and unpack a language pack and Silero VAD from the
+[Telegram model repository](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models).
+For example, use `en-ru-uk.tzf.gz` for English or `hi-mr-ur.tzf.gz` for Hindi,
+and `silero_vad.onnx.gz` for either pack.
+
+```sh
+cargo build --release --locked --features tinyasr
+export BOLI_TINYASR_MODEL=/absolute/path/to/en-ru-uk.tzf
+export BOLI_TINYASR_VAD=/absolute/path/to/silero_vad.onnx
+target/release/boli doctor --backend tinyasr --language en
+target/release/boli transcribe sample.wav --backend tinyasr --language en
+```
+
+TinyASR needs an explicit language supported by the selected pack. File
+transcription expects a 16 kHz mono PCM16 WAV. For a different source format,
+convert it first: `ffmpeg -i input.wav -ac 1 -ar 16000 -c:a pcm_s16le sample.wav`.
+Recordings made by Boli already use this format. For live capture, use
+`boli start --backend tinyasr --language en` and then `boli stop` with the same
+model environment. For a compositor binding, set both model variables in the
+compositor's environment so the release command can find them.
 
 ## Usage
 
@@ -70,6 +91,7 @@ boli transcribe sample.wav --paste
 available it copies the transcript and prints a diagnostic. The recording is
 stored under `$XDG_RUNTIME_DIR/boli`, in a directory with mode `0700`, and
 removed after a transcription attempt or on cancel.
+A capture stops collecting audio at 60 seconds; `stop` can still transcribe it.
 
 For a toggle hotkey in Hyprland, add a binding such as:
 
@@ -103,7 +125,7 @@ changing capture and delivery.
 ## Roadmap
 
 - Configurable input device, duration limit, and output strategy
-- Add a standalone multilingual backend and publish exact model/runtime setup
+- Listening overlay, streaming previews, and native cross-device adapters
 - Build a reproducible WER/CER and resource benchmark on public evaluation data
 
 ## Research

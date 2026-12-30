@@ -8,6 +8,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "tinyasr")]
+mod tiny;
+
 const HELP: &str = r#"Boli — local voice typing for Linux
 
 USAGE:
@@ -24,6 +27,7 @@ selects a cloud engine. Recording uses ffmpeg's PulseAudio input.
 
 OPTIONS:
   --language CODE   ASR language hint (default: auto)
+  --backend NAME    voxtype (default), or tinyasr with an explicit language
   --script MODE     native (default), multilingual latin, or Roman Hinglish
   --paste           Type the result into the focused app; copy if unavailable
   -h, --help        Show this help
@@ -36,6 +40,7 @@ struct Recording {
     wav: PathBuf,
     language: String,
     script: String,
+    backend: String,
 }
 
 fn main() {
@@ -58,6 +63,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let command = args[0].as_str();
     let language = option_value(&args[1..], "--language").unwrap_or("auto");
     let script = option_value(&args[1..], "--script").unwrap_or("native");
+    let backend = option_value(&args[1..], "--backend").unwrap_or("voxtype");
     if !valid_language(language) {
         return Err(
             "language must be `auto` or a short language code (letters, digits, `-`)".into(),
@@ -67,14 +73,26 @@ fn run(args: Vec<String>) -> Result<(), String> {
         return Err("script must be `native`, `latin`, or `hinglish`".into());
     }
     match command {
-        "start" => start_recording(language, script),
-        "stop" => stop_recording(true),
-        "cancel" => stop_recording(false),
-        "toggle" => {
-            if read_recording()?.is_some() {
-                stop_recording(true)
-            } else {
-                start_recording(language, script)
+        "start" | "stop" | "cancel" | "toggle" => {
+            let dir = runtime_dir()?;
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .recursive(true)
+                .create(&dir)
+                .map_err(|error| format!("cannot create runtime directory: {error}"))?;
+            let lock = fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(dir.join("control.lock"))
+                .map_err(|error| format!("cannot open recording lock: {error}"))?;
+            lock.try_lock()
+                .map_err(|error| format!("recording control is busy: {error}"))?;
+            match command {
+                "stop" => stop_recording(true),
+                "cancel" => stop_recording(false),
+                "toggle" if read_recording()?.is_some() => stop_recording(true),
+                _ => start_recording(language, script, backend),
             }
         }
         "transcribe" => {
@@ -82,7 +100,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 .get(1)
                 .filter(|arg| !arg.starts_with('-'))
                 .ok_or("transcribe needs a WAV file path")?;
-            let text = transform_script(transcribe(Path::new(file), language)?, script)?;
+            let text = transform_script(transcribe(Path::new(file), language, backend)?, script)?;
             if args.iter().any(|arg| arg == "--paste") {
                 deliver(&text);
             } else {
@@ -95,9 +113,15 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 println!("recording");
                 Ok(())
             }
-            Some(_) => {
-                clear_recording()?;
-                println!("idle");
+            Some(recording) => {
+                println!(
+                    "{}",
+                    if recording.wav.is_file() {
+                        "ready"
+                    } else {
+                        "idle"
+                    }
+                );
                 Ok(())
             }
             None => {
@@ -105,7 +129,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 Ok(())
             }
         },
-        "doctor" => doctor(),
+        "doctor" => doctor(backend, language),
         _ => Err(format!("unknown command '{command}'\n\n{HELP}")),
     }
 }
@@ -138,6 +162,7 @@ fn read_recording() -> Result<Option<Recording>, String> {
     let pid = lines
         .next()
         .and_then(|line| line.parse::<i32>().ok())
+        .filter(|&pid| pid > 0)
         .ok_or("recording state is malformed; remove it and try again")?;
     let wav = lines
         .next()
@@ -145,11 +170,13 @@ fn read_recording() -> Result<Option<Recording>, String> {
         .ok_or("recording state is malformed; remove it and try again")?;
     let language = lines.next().unwrap_or("auto").to_owned();
     let script = lines.next().unwrap_or("native").to_owned();
+    let backend = lines.next().unwrap_or("voxtype").to_owned();
     Ok(Some(Recording {
         pid,
         wav,
         language,
         script,
+        backend,
     }))
 }
 
@@ -159,11 +186,12 @@ fn write_recording(recording: &Recording) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|error| format!("cannot create runtime directory: {error}"))?;
     let temporary = dir.join(format!("recording.state.{}", std::process::id()));
     let content = format!(
-        "{}\n{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n{}\n",
         recording.pid,
         recording.wav.display(),
         recording.language,
-        recording.script
+        recording.script,
+        recording.backend
     );
     fs::write(&temporary, content).map_err(|error| format!("cannot write state: {error}"))?;
     fs::rename(temporary, path).map_err(|error| format!("cannot save state: {error}"))
@@ -177,15 +205,13 @@ fn clear_recording() -> Result<(), String> {
     }
 }
 
-fn start_recording(language: &str, script: &str) -> Result<(), String> {
-    if let Some(existing) = read_recording()? {
-        if is_capture_process(&existing) {
-            return Err("already recording; run `boli stop` or `boli cancel`".into());
-        }
-        clear_recording()?;
+fn start_recording(language: &str, script: &str, backend: &str) -> Result<(), String> {
+    if read_recording()?.is_some() {
+        return Err("a recording is pending; run `boli stop` or `boli cancel`".into());
     }
 
     require("ffmpeg")?;
+    check_backend(backend, language)?;
     let dir = runtime_dir()?;
     fs::create_dir_all(&dir)
         .map_err(|error| format!("cannot create runtime directory: {error}"))?;
@@ -209,6 +235,8 @@ fn start_recording(language: &str, script: &str) -> Result<(), String> {
             "16000",
             "-c:a",
             "pcm_s16le",
+            "-t",
+            "60",
             "-y",
         ])
         .arg(&wav)
@@ -223,6 +251,7 @@ fn start_recording(language: &str, script: &str) -> Result<(), String> {
         wav,
         language: language.to_owned(),
         script: script.to_owned(),
+        backend: backend.to_owned(),
     };
     if let Err(error) = write_recording(&recording) {
         signal(recording.pid, 15);
@@ -243,11 +272,6 @@ fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
         if is_capture_process(&recording) {
             return Err("ffmpeg did not stop in time; recording state was kept".into());
         }
-    } else if process_exists(recording.pid) {
-        clear_recording()?;
-        return Err(
-            "stale recording state points at a different process; no signal was sent".into(),
-        );
     }
     clear_recording()?;
 
@@ -262,7 +286,7 @@ fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
         return Err("recording is empty; check the microphone and audio permissions".into());
     }
 
-    let result = transcribe(&recording.wav, &recording.language)
+    let result = transcribe(&recording.wav, &recording.language, &recording.backend)
         .and_then(|text| transform_script(text, &recording.script));
     let _ = fs::remove_file(recording.wav);
     let text = result?;
@@ -271,16 +295,37 @@ fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn transcribe(wav: &Path, language: &str) -> Result<String, String> {
+fn check_backend(backend: &str, _language: &str) -> Result<(), String> {
+    match backend {
+        "voxtype" => require("voxtype"),
+        #[cfg(feature = "tinyasr")]
+        "tinyasr" => tiny::check(_language),
+        #[cfg(not(feature = "tinyasr"))]
+        "tinyasr" => Err("rebuild Boli with --features tinyasr to use this backend".into()),
+        _ => Err(format!(
+            "unknown backend '{backend}'; choose voxtype or tinyasr"
+        )),
+    }
+}
+
+fn transcribe(wav: &Path, language: &str, backend: &str) -> Result<String, String> {
     if !wav.is_file() {
         return Err(format!("audio file not found: {}", wav.display()));
     }
-    require("voxtype")?;
-    transcribe_with_command(OsStr::new("voxtype"), wav, language)
+    check_backend(backend, language)?;
+    #[cfg(feature = "tinyasr")]
+    if backend == "tinyasr" {
+        return tiny::transcribe(wav, language);
+    }
+    transcribe_with_command(&mut Command::new("voxtype"), wav, language)
 }
 
-fn transcribe_with_command(command: &OsStr, wav: &Path, language: &str) -> Result<String, String> {
-    let output = Command::new(command)
+fn transcribe_with_command(
+    command: &mut Command,
+    wav: &Path,
+    language: &str,
+) -> Result<String, String> {
+    let output = command
         .args([
             "--source",
             "local",
@@ -302,11 +347,13 @@ fn transcribe_with_command(command: &OsStr, wav: &Path, language: &str) -> Resul
         ));
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let text = stdout
-        .rsplit_once("\n\n")
-        .map_or(stdout.as_ref(), |(_, transcript)| transcript)
-        .trim()
-        .to_owned();
+    let text = if stdout.starts_with("Loading audio file:") {
+        stdout.split_once("\n\n").map_or("", |(_, text)| text)
+    } else {
+        &stdout
+    }
+    .trim()
+    .to_owned();
     if text.is_empty() {
         return Err("the ASR engine returned no text".into());
     }
@@ -400,7 +447,7 @@ fn deliver(text: &str) {
     eprintln!("transcription ready, but no text injector or clipboard tool is available");
 }
 
-fn doctor() -> Result<(), String> {
+fn doctor(backend: &str, language: &str) -> Result<(), String> {
     let checks = [
         ("ffmpeg", "audio capture"),
         ("voxtype", "local GGUF transcription"),
@@ -416,7 +463,7 @@ fn doctor() -> Result<(), String> {
             "{}  {binary} — {purpose}",
             if available { "ok " } else { "missing" }
         );
-        failed |= !available && matches!(binary, "ffmpeg" | "voxtype");
+        failed |= !available && binary == "ffmpeg";
     }
     let model_file = env::var_os("HOME")
         .map(PathBuf::from)
@@ -426,6 +473,7 @@ fn doctor() -> Result<(), String> {
     } else {
         println!("info model location is managed by Voxtype; run `voxtype info models`");
     }
+    check_backend(backend, language)?;
     if failed {
         Err("install the missing required command(s) before recording".into())
     } else {
@@ -484,8 +532,7 @@ unsafe extern "C" {
     fn kill(pid: i32, signal: i32) -> i32;
 }
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
 #[cfg(test)]
 mod tests {
@@ -550,7 +597,8 @@ mod tests {
         fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(&audio, b"fake wav for command contract test").unwrap();
 
-        let result = transcribe_with_command(command.as_os_str(), &audio, "en").unwrap();
+        let result =
+            transcribe_with_command(Command::new("sh").arg(command), &audio, "en").unwrap();
         assert_eq!(result, "Hello there.");
 
         fs::remove_dir_all(dir).unwrap();

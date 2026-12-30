@@ -73,6 +73,7 @@ def evaluate(
     rows: list[dict[str, str]],
     binary: str,
     script: str,
+    backend: str = "voxtype",
 ) -> dict:
     results = []
     for index, row in enumerate(rows, start=1):
@@ -89,6 +90,8 @@ def evaluate(
             language,
             "--script",
             script,
+            "--backend",
+            backend,
         ]
         started = time.perf_counter()
         process = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -160,13 +163,14 @@ def evaluate(
             if aggregate["audio_seconds"]
             else None
         )
-    return {"script": script, "samples": results, "by_language": dict(by_language)}
+    return {"script": script, "backend": backend, "samples": results, "by_language": dict(by_language)}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path, help="UTF-8 TSV: audio, language, reference")
     parser.add_argument("--boli", default="boli", help="Boli executable (default: boli)")
+    parser.add_argument("--backend", choices=("voxtype", "tinyasr"), default="voxtype")
     parser.add_argument(
         "--script", choices=("native", "latin", "hinglish"), default="native"
     )
@@ -174,7 +178,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        report = evaluate(read_manifest(args.manifest), args.boli, args.script)
+        report = evaluate(read_manifest(args.manifest), args.boli, args.script, args.backend)
     except (OSError, ValueError, RuntimeError, wave.Error) as error:
         print(f"evaluate: {error}", file=sys.stderr)
         return 1

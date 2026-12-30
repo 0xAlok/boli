@@ -25,6 +25,10 @@ independent manifest for each model, language hint, or output script and keep
 model/runtime versions alongside the JSON. Do not compare WER across different
 normalization rules or reference conventions.
 
+Pass `--backend tinyasr` to compare the optional native build. Use 16 kHz mono
+PCM16 WAV files and explicit language codes supported by the pack set in
+`BOLI_TINYASR_MODEL`. Run a separate manifest for each pack.
+
 For a public multilingual starting point, FLEURS has speech and references in
 many languages: [google/fleurs](https://huggingface.co/datasets/google/fleurs).
 Select and cite the exact split/configuration, follow its license, and pin the

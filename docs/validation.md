@@ -28,3 +28,12 @@ The smoke sample was kept outside the repository. No accuracy, latency, or
 memory claim is inferred from one sample. A useful next evaluation should report
 WER/CER by language and real-time factor / peak RSS on a named machine, with
 dataset and model versions pinned.
+
+## Native TinyASR adapter
+
+The feature-enabled release binary transcribed the same English fixture
+through both `--backend tinyasr` and `--backend voxtype`. The TinyASR
+adapter used the pinned upstream runtime, English pack, and Silero VAD
+described in [the research note](tinyasr.md). TinyASR's feature build
+passes 10 Rust tests, including transcript assembly across chunk boundaries.
+The smoke test does not establish Hindi–English code-switching accuracy.
