@@ -37,6 +37,10 @@ claim that one small sample establishes language-wide accuracy.
 
 ## Paired conversational and code-switch pilot
 
+See [the v1 report](../docs/conversational-benchmark-v1.md) for measured
+results and [the result JSON](conversations-v1-results.json) for per-clip
+metrics and executable/model hashes.
+
 `conversations-v1.json` fixes the sampled Parquet shard/row and the SHA-256 of
 each source audio and canonical reference. The samples are drawn before either
 model runs: one clip per selected speaker, with a fixed seed, from each public
