@@ -19,6 +19,10 @@ impl Model {
             .map_err(|error| format!("cannot load TinyASR models: {error}"))
     }
 
+    pub fn set_threads(&mut self, threads: usize) {
+        self.0.set_threads(threads);
+    }
+
     /// Starts a session for one explicit language; input is 16 kHz mono PCM16.
     pub fn session(&self, language: &str) -> Result<Session<'_>, String> {
         let decoder = tinyasr::Transcription::new(&self.0, language, tinyasr::DEFAULT_BEAM)?;

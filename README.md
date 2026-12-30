@@ -69,6 +69,8 @@ target/release/boli transcribe sample.wav --backend tinyasr --language en
 TinyASR needs an explicit language supported by the selected pack. File
 transcription expects a 16 kHz mono PCM16 WAV. For a different source format,
 convert it first: `ffmpeg -i input.wav -ac 1 -ar 16000 -c:a pcm_s16le sample.wav`.
+The CLI uses one TinyASR inference thread by default. Set
+`BOLI_TINYASR_THREADS` to increase the CPU budget if needed.
 Recordings made by Boli already use this format. For live capture, use
 `boli start --backend tinyasr --language en` and then `boli stop` with the same
 model environment. For a compositor binding, set both model variables in the
