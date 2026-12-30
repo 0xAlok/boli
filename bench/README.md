@@ -77,6 +77,10 @@ python3 bench/compare_conversations.py /tmp/boli-eval/manifest.tsv \
   --cpus 0,1,2,3 --output /tmp/boli-eval/results.json
 ```
 
+Use `--tiny-beam 1` for greedy TinyASR decoding, or pass a smaller Qwen
+GGUF checkpoint through `--qwen-model` to measure that profile. Keep
+`--qwen-backend cpu` for comparisons against the v1 baseline.
+
 Choose CPU IDs from distinct physical cores if available (`lscpu -p=CPU,CORE,SOCKET`).
 Each clip runs in a fresh process with an explicit language hint (`hi` for
 both Hindi sets), native-script output, and the same CPU affinity and requested

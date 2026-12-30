@@ -133,7 +133,7 @@ def compare(args, scratch):
     shim = scratch / "voxtype"
     shim.write_text(
         "#!/bin/sh\nexec "
-        + shlex.join([str(voxtype), "--config", str(config), "--gguf-backend", "cpu",
+        + shlex.join([str(voxtype), "--config", str(config), "--gguf-backend", args.qwen_backend,
                       "--threads", str(len(args.cpus))])
         + ' "$@"\n'
     )
@@ -156,6 +156,7 @@ def compare(args, scratch):
         tiny_env = dict(
             env, BOLI_TINYASR_MODEL=str(paths[language]), BOLI_TINYASR_VAD=str(vad),
             BOLI_TINYASR_THREADS=str(len(args.cpus)),
+            BOLI_TINYASR_BEAM=str(args.tiny_beam),
         )
         duration = audio_seconds(Path(row["audio"]))
         order = ENGINES if index % 2 == 0 else ENGINES[::-1]
@@ -174,7 +175,8 @@ def compare(args, scratch):
         if index % 8 == 7 or index == len(rows) - 1:
             print(f"Paired clips complete: {index + 1}/{len(rows)}", flush=True)
     return {
-        "platform": platform.platform(), "cpus": args.cpus, "qwen_backend": "cpu",
+        "platform": platform.platform(), "cpus": args.cpus, "qwen_backend": args.qwen_backend,
+        "tinyasr_beam": args.tiny_beam,
         "requested_threads_per_engine": len(args.cpus),
         "voxtype_version": subprocess.check_output([voxtype, "--version"], text=True).strip(),
         "voxtype_sha256": checksum(voxtype),
@@ -194,6 +196,8 @@ def main():
     parser.add_argument("--boli", default="./target/release/boli")
     parser.add_argument("--models", type=Path, required=True, help="directory with unpacked TinyASR packs")
     parser.add_argument("--qwen-model", type=Path, required=True)
+    parser.add_argument("--qwen-backend", choices=("cpu", "cpu_accel"), default="cpu")
+    parser.add_argument("--tiny-beam", type=int, choices=range(1, 5), default=4)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cpus", metavar="LIST", default=",".join(map(str, sorted(os.sched_getaffinity(0))[:4])),
                         help="comma-separated CPU IDs; use one logical CPU per physical core")

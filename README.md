@@ -71,6 +71,8 @@ transcription expects a 16 kHz mono PCM16 WAV. For a different source format,
 convert it first: `ffmpeg -i input.wav -ac 1 -ar 16000 -c:a pcm_s16le sample.wav`.
 The CLI uses one TinyASR inference thread by default. Set
 `BOLI_TINYASR_THREADS` to increase the CPU budget if needed.
+`BOLI_TINYASR_BEAM=1` selects greedy decoding as an opt-in speed setting.
+The default beam width is 4.
 Recordings made by Boli already use this format. For live capture, use
 `boli start --backend tinyasr --language en` and then `boli stop` with the same
 model environment. For a compositor binding, set both model variables in the

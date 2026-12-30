@@ -3,6 +3,7 @@
 use std::path::Path;
 
 pub const SAMPLE_RATE: u32 = tinyasr::SAMPLE_RATE;
+pub const DEFAULT_BEAM: usize = tinyasr::DEFAULT_BEAM;
 
 pub struct Model(tinyasr::Models);
 
@@ -25,7 +26,17 @@ impl Model {
 
     /// Starts a session for one explicit language; input is 16 kHz mono PCM16.
     pub fn session(&self, language: &str) -> Result<Session<'_>, String> {
-        let decoder = tinyasr::Transcription::new(&self.0, language, tinyasr::DEFAULT_BEAM)?;
+        self.session_with_beam(language, DEFAULT_BEAM)
+    }
+
+    /// Beam width of one selects greedy decoding.
+    pub fn session_with_beam(&self, language: &str, beam: usize) -> Result<Session<'_>, String> {
+        if !(1..=DEFAULT_BEAM).contains(&beam) {
+            return Err(format!(
+                "TinyASR beam width must be between 1 and {DEFAULT_BEAM}"
+            ));
+        }
+        let decoder = tinyasr::Transcription::new(&self.0, language, beam)?;
         Ok(Session {
             decoder,
             pcm: Vec::with_capacity(SAMPLE_RATE as usize),
