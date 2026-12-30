@@ -34,3 +34,63 @@ many languages: [google/fleurs](https://huggingface.co/datasets/google/fleurs).
 Select and cite the exact split/configuration, follow its license, and pin the
 downloaded audio and manifest outside the repository. This harness does not
 claim that one small sample establishes language-wide accuracy.
+
+## Paired conversational and code-switch pilot
+
+`conversations-v1.json` fixes the sampled Parquet shard/row and the SHA-256 of
+each source audio and canonical reference. The samples are drawn before either
+model runs: one clip per selected speaker, with a fixed seed, from each public
+test split. The first three cohorts require 2.5–18 second clips with at least
+five reference words. The code-switched cohort requires at least two annotated
+English tokens, three Hindi tokens, and excludes the first segment of each
+tutorial. The source files can be about 2 GB. The WAVs and reference text are
+materialized outside the repository.
+
+| Cohort | Source and domain | Source license |
+| --- | --- | --- |
+| English | [AMI IHM test](https://huggingface.co/datasets/edinburghcstr/ami), meeting speech, individual headset microphones | CC BY 4.0 |
+| Brazilian Portuguese | [MonsoonASR pt-BR test](https://huggingface.co/datasets/VoiceArena/MonsoonASR-pt-BR), conversation | CC BY-NC 4.0 |
+| Hindi | [MonsoonASR hi-IN public test](https://huggingface.co/datasets/VoiceArena/MonsoonASR-Open-ASR-leaderboard-hi-IN), conversation | CC BY 4.0 |
+| Hindi–English | [MUCS-Hinglish test](https://huggingface.co/datasets/dianavdavidson/MUCS-Hinglish), technical tutorial speech | CC BY 4.0 per dataset card |
+
+Prepare the pinned sample with FFmpeg, Python, and PyArrow:
+
+```sh
+uv run --no-project --with pyarrow==24.0.0 python \
+  bench/prepare_conversations.py bench/conversations-v1.json /tmp/boli-eval
+cargo build --release --locked --features tinyasr
+```
+
+Use the [pinned TinyASR model repository](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models)
+to unpack `en-ru-uk.tzf`, `en-es-it-pt.tzf`, `hi-mr-ur.tzf` and
+`silero_vad.onnx` into a model directory. Supply Qwen3-ASR 0.6B Q8_0 GGUF
+and a Voxtype build with its GGUF CPU backend enabled. On Linux 5.3 or newer:
+
+```sh
+python3 bench/compare_conversations.py /tmp/boli-eval/manifest.tsv \
+  --models /path/to/unpacked-tinyasr \
+  --qwen-model /path/to/Qwen3-ASR-0.6B-Q8_0.gguf \
+  --cpus 0,1,2,3 --output /tmp/boli-eval/results.json
+```
+
+Choose CPU IDs from distinct physical cores if available (`lscpu -p=CPU,CORE,SOCKET`).
+Each clip runs in a fresh process with an explicit language hint (`hi` for
+both Hindi sets), native-script output, and the same CPU affinity and requested
+thread count. The runner alternates backend order per clip and uses an
+isolated Voxtype configuration. Wall time includes model load and process
+startup. The reported p95 uses nearest rank; with 12 clips per cohort it is
+the slowest observed clip, not a stable estimate of tail latency. Peak RSS
+comes from Linux `wait4`; it accounts for the largest
+waited process, not summed process-tree memory. No other benchmark process
+should run concurrently.
+
+WER and CER use the shared evaluator's NFKC, case-folded, punctuation and
+whitespace normalization and sum edit counts over each cohort. CER includes
+normalized spaces. For Hindi conversation, the first listed spelling of each
+reference span forms the canonical transcript; this is **not** MonsoonASR's
+official orthography-insensitive score. The code-switch cohort also reports
+exact Latin reference words retained in a minimum-edit alignment. That score
+tests the target spelling/script, so a correct loanword rendered in Devanagari
+does not count as retained. Empty hypotheses count as deletions. The results
+JSON contains IDs, metrics, and executable/model hashes without speech or
+transcripts.
