@@ -7,6 +7,11 @@ microphone access as its only app permission. No account, background service,
 or network connection is needed for dictation. Audio is held in memory. Going
 to the background stops recording and discards that session's result.
 
+The interface is thumb-first: the transcript sits in a card in the middle of
+the screen, while import, language, and the large Record button are anchored
+at the bottom. Model-pack downloads live in the overflow menu (⋮) at the
+top right.
+
 ## Build
 
 Requires Linux x86-64, JDK 17, Python 3, `zip`, Android SDK Platform 35, Build Tools
@@ -28,8 +33,8 @@ for local testing.
 The APK contains no model weights. Download one language pack and the voice
 detector, then import them with the matching buttons in Boli. The app accepts
 the `.gz` files directly (it decompresses on import), so there's no need to
-unpack them first. These links are also available as buttons at the top of
-the app.
+unpack them first. These links are also available in the app's overflow
+menu (⋮, top right).
 
 | File | Languages | Download |
 | --- | --- | --- |

@@ -96,3 +96,7 @@ The smoke test does not establish Hindi–English code-switching accuracy.
     of audio in 2,853 ms to text at 145.2 MiB sampled peak PSS, and remained
     on screen across rotation recreations in both directions. Share delivery
     and permission-denial/backgrounding paths still need an on-device pass.
+  - Redesigned thumb-first UI verified on device: the screen launches without
+    grabbing keyboard focus, Copy/Share sit at the transcript card's bottom,
+    import/language/Record are anchored at the bottom, and the overflow menu
+    lists all four model-pack downloads.
