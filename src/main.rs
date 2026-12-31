@@ -771,9 +771,12 @@ mod tests {
         fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
 
         let script = command.to_str().unwrap();
-        let result =
-            transform_script_with_command("नमस्ते दुनिया", OsStr::new("sh"), &[script, "-x", "Any-Latin"])
-                .unwrap();
+        let result = transform_script_with_command(
+            "नमस्ते दुनिया",
+            OsStr::new("sh"),
+            &[script, "-x", "Any-Latin"],
+        )
+        .unwrap();
         assert_eq!(result, "namaste duniyā");
 
         fs::remove_dir_all(dir).unwrap();
