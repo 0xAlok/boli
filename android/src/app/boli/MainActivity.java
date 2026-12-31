@@ -9,16 +9,22 @@ import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Debug;
 import android.os.PersistableBundle;
 import android.os.SystemClock;
 import android.text.InputType;
+import android.view.Gravity;
+import android.view.Menu;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -47,6 +53,17 @@ public final class MainActivity extends Activity {
     private static final int PICK_MODEL = 1;
     private static final int PICK_VAD = 2;
     private static final int MIC_PERMISSION = 3;
+
+    private static final int BG = Color.parseColor("#0F1216");
+    private static final int SURFACE = Color.parseColor("#1A2027");
+    private static final int SURFACE_2 = Color.parseColor("#242D37");
+    private static final int BORDER = Color.parseColor("#2E3742");
+    private static final int TEXT = Color.parseColor("#F2F5F7");
+    private static final int MUTED = Color.parseColor("#9AA5B1");
+    private static final int MINT = Color.parseColor("#8CE1B9");
+    private static final int RED = Color.parseColor("#E05A4E");
+    private static final String MODELS_BASE = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/"
+            + "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/";
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile boolean stopRequested;
@@ -77,52 +94,131 @@ public final class MainActivity extends Activity {
         model = getFilesDir().toPath().resolve("model.tzf");
         vad = getFilesDir().toPath().resolve("silero_vad.onnx");
 
-        ScrollView page = new ScrollView(this);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
-        content.setPadding(padding, padding, padding, padding);
-        page.addView(content, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        setContentView(page);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        setContentView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Top bar: wordmark left, overflow menu (downloads) right.
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(20), dp(10), dp(8), dp(10));
         TextView title = new TextView(this);
-        title.setText("Boli · Offline dictation");
-        title.setTextSize(24);
-        content.addView(title);
+        title.setText("Boli");
+        title.setTextSize(22);
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        title.setTextColor(TEXT);
+        topBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button overflow = new Button(this);
+        overflow.setText("⋮");
+        overflow.setTextSize(22);
+        overflow.setTextColor(TEXT);
+        overflow.setBackgroundColor(Color.TRANSPARENT);
+        overflow.setContentDescription("More options");
+        overflow.setOnClickListener(view -> showDownloadsMenu(view));
+        topBar.addView(overflow, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        root.addView(topBar);
 
-        TextView downloads = new TextView(this);
-        downloads.setText("Download a model pack and the voice detector, then import them below:");
-        content.addView(downloads);
-        String base = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/"
-                + "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/";
-        button(content, "Download English pack", () -> openUrl(base + "en-ru-uk.tzf.gz"));
-        button(content, "Download Hindi pack", () -> openUrl(base + "hi-mr-ur.tzf.gz"));
-        button(content, "Download Spanish/Portuguese/Italian pack",
-                () -> openUrl(base + "en-es-it-pt.tzf.gz"));
-        button(content, "Download Silero VAD", () -> openUrl(base + "silero_vad.onnx.gz"));
+        // Transcript card fills the middle.
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(SURFACE, 20, BORDER));
+        card.setPadding(dp(20), dp(20), dp(20), dp(16));
+        ScrollView.LayoutParams cardParams = new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        int cardMargin = dp(16);
+        cardParams.setMargins(cardMargin, dp(8), cardMargin, dp(8));
+        scroll.addView(card, cardParams);
+        transcript = new TextView(this);
+        transcript.setTextSize(20);
+        transcript.setTextColor(TEXT);
+        transcript.setHint("Your transcript will appear here.");
+        transcript.setHintTextColor(MUTED);
+        transcript.setLineSpacing(0, 1.25f);
+        transcript.setTextIsSelectable(true);
+        card.addView(transcript);
+        metrics = new TextView(this);
+        metrics.setTextSize(13);
+        metrics.setTextColor(MUTED);
+        LinearLayout.LayoutParams metricsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        metricsParams.topMargin = dp(14);
+        card.addView(metrics, metricsParams);
+        View spacer = new View(this);
+        card.addView(spacer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsParams.topMargin = dp(16);
+        copyButton = actionButton(actions, "Copy", this::copy);
+        copyButton.setLayoutParams(new LinearLayout.LayoutParams(0, dp(44), 1));
+        shareButton = actionButton(actions, "Share", this::share);
+        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(0, dp(44), 1);
+        shareParams.leftMargin = dp(10);
+        shareButton.setLayoutParams(shareParams);
+        card.addView(actions, actionsParams);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        modelButton = button(content, "Import speech model", () -> pickFile(PICK_MODEL));
-        vadButton = button(content, "Import voice detector", () -> pickFile(PICK_VAD));
+        // Bottom cluster, anchored in thumb reach.
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setPadding(dp(16), dp(8), dp(16), dp(24));
+        status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setTextSize(14);
+        status.setTextColor(MUTED);
+        status.setSingleLine(true);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        status.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
+        bottom.addView(status);
+
+        LinearLayout imports = new LinearLayout(this);
+        imports.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams importsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        importsParams.topMargin = dp(10);
+        modelButton = actionButton(imports, "Import model", () -> pickFile(PICK_MODEL));
+        modelButton.setLayoutParams(new LinearLayout.LayoutParams(0, dp(48), 1));
+        vadButton = actionButton(imports, "Import VAD", () -> pickFile(PICK_VAD));
+        LinearLayout.LayoutParams vadParams = new LinearLayout.LayoutParams(0, dp(48), 1);
+        vadParams.leftMargin = dp(10);
+        vadButton.setLayoutParams(vadParams);
+        bottom.addView(imports, importsParams);
+
         language = new EditText(this);
         language.setHint("Language code, e.g. en or hi");
         language.setContentDescription("Recognition language code");
         language.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         language.setSingleLine();
+        language.setTextSize(16);
+        language.setTextColor(TEXT);
+        language.setHintTextColor(MUTED);
+        language.setBackground(rounded(SURFACE, 14, BORDER));
+        language.setPadding(dp(16), 0, dp(16), 0);
         language.setText(getPreferences(MODE_PRIVATE).getString("language", "en"));
-        content.addView(language);
-        recordButton = button(content, "Record", this::recordOrStop);
-        status = new TextView(this);
-        status.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
-        content.addView(status);
-        transcript = new TextView(this);
-        transcript.setTextSize(18);
-        transcript.setTextIsSelectable(true);
-        content.addView(transcript);
-        copyButton = button(content, "Copy transcript", this::copy);
-        shareButton = button(content, "Share transcript", this::share);
-        metrics = new TextView(this);
-        content.addView(metrics);
+        LinearLayout.LayoutParams languageParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        languageParams.topMargin = dp(10);
+        bottom.addView(language, languageParams);
+
+        recordButton = new Button(this);
+        recordButton.setText("Record");
+        recordButton.setAllCaps(false);
+        recordButton.setTextSize(18);
+        recordButton.setTypeface(recordButton.getTypeface(), android.graphics.Typeface.BOLD);
+        recordButton.setOnClickListener(view -> recordOrStop());
+        LinearLayout.LayoutParams recordParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(72));
+        recordParams.topMargin = dp(12);
+        bottom.addView(recordButton, recordParams);
+        root.addView(bottom);
         if (state != null) {
             transcript.setText(state.getString("transcript", ""));
             metrics.setText(state.getString("metrics", ""));
@@ -132,6 +228,8 @@ public final class MainActivity extends Activity {
         if (state == null) {
             status.setText(ready() ? "Ready. Record up to 30 seconds." : "Import a language pack and Silero VAD.");
         }
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
     }
 
     @Override
@@ -142,12 +240,60 @@ public final class MainActivity extends Activity {
         outState.putString("status", status.getText().toString());
     }
 
-    private Button button(LinearLayout parent, String title, Runnable action) {
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp, Integer stroke) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setShape(GradientDrawable.RECTANGLE);
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        if (stroke != null) {
+            drawable.setStroke(dp(1), stroke);
+        }
+        return drawable;
+    }
+
+    private Button actionButton(LinearLayout parent, String title, Runnable action) {
         Button button = new Button(this);
         button.setText(title);
+        button.setAllCaps(false);
+        button.setTextSize(15);
+        button.setTextColor(TEXT);
+        button.setBackground(rounded(SURFACE_2, 14, null));
         button.setOnClickListener(view -> action.run());
         parent.addView(button);
         return button;
+    }
+
+    private void showDownloadsMenu(View anchor) {
+        PopupMenu popup = new PopupMenu(this, anchor);
+        Menu menu = popup.getMenu();
+        menu.add(0, 1, 0, "Download English pack");
+        menu.add(0, 2, 1, "Download Hindi pack");
+        menu.add(0, 3, 2, "Download Spanish / Portuguese / Italian pack");
+        menu.add(0, 4, 3, "Download Silero VAD");
+        popup.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1:
+                    openUrl(MODELS_BASE + "en-ru-uk.tzf.gz");
+                    break;
+                case 2:
+                    openUrl(MODELS_BASE + "hi-mr-ur.tzf.gz");
+                    break;
+                case 3:
+                    openUrl(MODELS_BASE + "en-es-it-pt.tzf.gz");
+                    break;
+                case 4:
+                    openUrl(MODELS_BASE + "silero_vad.onnx.gz");
+                    break;
+                default:
+                    break;
+            }
+            return true;
+        });
+        popup.show();
     }
 
     private boolean ready() {
@@ -160,6 +306,16 @@ public final class MainActivity extends Activity {
         language.setEnabled(!busy);
         recordButton.setText(recording ? "Stop & transcribe" : "Record");
         recordButton.setEnabled(recording || (!busy && ready()));
+        if (recording) {
+            recordButton.setBackground(rounded(RED, 36, null));
+            recordButton.setTextColor(Color.WHITE);
+        } else if (recordButton.isEnabled()) {
+            recordButton.setBackground(rounded(MINT, 36, null));
+            recordButton.setTextColor(Color.parseColor("#10231A"));
+        } else {
+            recordButton.setBackground(rounded(SURFACE_2, 36, null));
+            recordButton.setTextColor(MUTED);
+        }
         boolean hasText = !transcript.getText().toString().isEmpty();
         copyButton.setEnabled(!busy && hasText);
         shareButton.setEnabled(!busy && hasText);
