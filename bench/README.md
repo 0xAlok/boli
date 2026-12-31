@@ -104,3 +104,23 @@ tests the target spelling/script, so a correct loanword rendered in Devanagari
 does not count as retained. Empty hypotheses count as deletions. The results
 JSON contains IDs, metrics, and executable/model hashes without speech or
 transcripts.
+
+## Release-to-text latency
+
+Use the same pinned manifest and TinyASR packs as above:
+
+```sh
+taskset -c 0,1,2,3 python3 bench/preload_latency.py /tmp/boli-eval/manifest.tsv \
+  --models /path/to/unpacked-tinyasr
+```
+
+This runs every fourth manifest row (12 clips) with both `--cold` and
+preloading, alternating order, beam 4 and four requested threads. A fake
+recorder supplies the exact WAV and waits for `stop`. The harness holds for
+one second before timing the stop command and replaces `wtype` with a no-op to
+avoid typing into the desktop session. Real TinyASR inference and the Unix
+socket worker run in both modes as applicable. The harness checks identical
+text, cancellation, and removal of recording files and sockets. The Linux
+i5-8250U run reported a median of **0.605 s cold / 0.299 s preloaded**.
+This measures release-to-text with time available to load in the background;
+it is separate from the cold-start table.

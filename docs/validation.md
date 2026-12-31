@@ -52,6 +52,18 @@ The smoke test does not establish Hindi–English code-switching accuracy.
   clipboard fallback when the target changes. It substitutes external
   executables and runs without a Wayland session.
 
+## TinyASR preload worker
+
+- `bench/preload_latency.py` ran 12 paired clips in fresh processes on CPUs
+  0–3 with one second of capture time. Transcripts matched between cold and
+  preloaded runs, and recording and socket files were removed afterwards.
+- Recorded release-to-text medians: 0.605 s cold / 0.299 s preloaded; a second
+  run on a busier desktop reported 0.730 s / 0.446 s. The worker exits after
+  the single request, on cancel, or at its 75-second deadline.
+- The automated test covers the deadline path without a request; live
+  preload behavior was exercised by the latency harness with a simulated
+  recorder and `wtype` replaced by a no-op.
+
 ## Android prototype
 
 - Cross-built and signed `target/android/boli-debug.apk` with JDK 17, SDK

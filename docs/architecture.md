@@ -45,7 +45,10 @@ script and recognition language are separate settings.
 
 ## Runtime goals
 
-- No model loaded at startup.
+- No model loaded at startup. With TinyASR, a one-recording worker process
+  loads the model while capture runs, decodes on release, then exits.
+  `--cold` skips that worker. If it cannot start, Boli falls back to loading
+  on release.
 - No polling loop when idle; react to commands and audio-device events.
 - Keep model choice and download explicit; expose cold-start and inference time.
 - Bound recording length and temporary audio lifetime.
