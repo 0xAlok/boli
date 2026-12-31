@@ -20,6 +20,15 @@ impl Model {
             .map_err(|error| format!("cannot load TinyASR models: {error}"))
     }
 
+    /// Language codes this pack can recognize, in the model's order.
+    pub fn languages(&self) -> Vec<String> {
+        self.0
+            .langs()
+            .iter()
+            .map(|code| (*code).to_owned())
+            .collect()
+    }
+
     pub fn set_threads(&mut self, threads: usize) {
         self.0.set_threads(threads);
     }

@@ -48,6 +48,30 @@ pub extern "system" fn Java_app_boli_MainActivity_nativeTranscribe(
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_boli_MainActivity_nativeLanguages(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    model_path: JString<'_>,
+    vad_path: JString<'_>,
+) -> jstring {
+    let result = (|| -> Result<String, String> {
+        let model_path: String = env.get_string(&model_path).map_err(display)?.into();
+        let vad_path: String = env.get_string(&vad_path).map_err(display)?.into();
+        let model = Model::load(model_path, vad_path)?;
+        Ok(model.languages().join(","))
+    })();
+    match result.and_then(|text| env.new_string(text).map_err(display)) {
+        Ok(text) => text.into_raw(),
+        Err(error) => {
+            if !env.exception_check().unwrap_or(true) {
+                let _ = env.throw_new("java/io/IOException", error);
+            }
+            std::ptr::null_mut()
+        }
+    }
+}
+
 fn display(error: jni::errors::Error) -> String {
     error.to_string()
 }

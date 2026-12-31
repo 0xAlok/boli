@@ -31,12 +31,18 @@ cp "$root/target/$target/release/libboli.so" "$stage/lib/arm64-v8a/"
 cargo metadata --locked --format-version 1 --features android --filter-platform "$target" \
     | python3 bin/collect-licenses "$stage/assets/licenses"
 
+# Bundle the language-independent Silero VAD (pinned upstream file, checksum-verified).
+vad_gz="$stage/assets/silero_vad.onnx.gz"
+mkdir -p "$(dirname "$vad_gz")"
+curl -fLsS --retry 3 "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz" -o "$vad_gz"
+echo "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13  $vad_gz" | sha256sum -c -
+
 javac --release 8 -classpath "$android_jar" -d "$stage/classes" android/src/app/boli/*.java
 jar cf "$stage/classes.jar" -C "$stage/classes" .
 "$tools/d8" --min-api 26 --lib "$android_jar" --output "$stage" "$stage/classes.jar"
 "$tools/aapt2" link -I "$android_jar" --manifest android/AndroidManifest.xml -o "$stage/unaligned.apk"
 (cd "$stage" && zip -q -0 unaligned.apk classes.dex lib/arm64-v8a/libboli.so)
-(cd "$stage" && zip -qr unaligned.apk assets/licenses)
+(cd "$stage" && zip -qr unaligned.apk assets/licenses assets/silero_vad.onnx.gz)
 "$tools/zipalign" -P 16 -f 4 "$stage/unaligned.apk" "$stage/aligned.apk"
 
 keystore="${ANDROID_DEBUG_KEYSTORE:-$output/debug.keystore}"
