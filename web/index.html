@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boli — offline dictation in your browser</title>
+<meta name="description" content="Boli runs TinyASR speech recognition locally in this page (WebAssembly). Record or drop an audio file; no audio leaves your device.">
+<style>
+  :root {
+    --bg: #0f1216; --surface: #1a2027; --surface-2: #242d37; --line: #2e3742;
+    --text: #f2f5f7; --muted: #9aa5b1; --faint: #66727f;
+    --mint: #8ce1b9; --mint-dark: #10231a; --red: #e05a4e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 16px 64px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand img { width: 40px; height: 40px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .sub a { color: var(--mint); }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 22px 0 6px; }
+  button, select, label.file {
+    font: inherit; color: var(--text); background: var(--surface-2);
+    border: 1px solid var(--line); border-radius: 10px; padding: 9px 16px;
+  }
+  button { cursor: pointer; }
+  button.primary { background: var(--mint); border-color: var(--mint); color: var(--mint-dark); font-weight: 600; }
+  button.live { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
+  button:disabled, select:disabled { opacity: .45; cursor: default; }
+  label.file { cursor: pointer; }
+  label.file input { display: none; }
+  #status { color: var(--muted); font-size: 13px; min-height: 20px; margin: 8px 0; }
+  progress { width: 220px; height: 8px; vertical-align: middle; accent-color: var(--mint); }
+  #out {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+    padding: 18px 20px; min-height: 180px; max-height: 55vh; overflow-y: auto;
+    font-size: 18px; line-height: 1.65; white-space: pre-wrap; unicode-bidi: plaintext; text-align: start;
+  }
+  #out .empty { color: var(--faint); font-size: 15px; }
+  .foot { color: var(--muted); font-size: 13px; margin-top: 18px; }
+  .foot a { color: var(--mint); }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect x='3' y='3' width='122' height='122' rx='29' fill='%23192127' stroke='%2346535d' stroke-width='2'/%3E%3Cpath d='M37 36h54a14 14 0 0 1 14 14v27a14 14 0 0 1-14 14H60L45 102V91h-8a14 14 0 0 1-14-14V50a14 14 0 0 1 14-14Z' fill='%239be1ba'/%3E%3Cpath d='M42 60v10m11-16v22m11-29v36m11-29v22m11-16v10' stroke='%23192127' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E" alt="">
+    <div>
+      <h1>Boli in your browser</h1>
+      <div class="sub">Offline dictation powered by <a href="https://github.com/dkaraush/tinyasr">TinyASR</a> (WebAssembly).
+        Audio never leaves this page.</div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <button id="record" class="primary" disabled>● Record</button>
+    <select id="pack" disabled aria-label="Language pack"></select>
+    <select id="lang" disabled aria-label="Language"></select>
+    <label class="file" id="filebtn">Transcribe a file…<input type="file" id="file" accept="audio/*,video/*" disabled></label>
+    <button id="copy" disabled>Copy</button>
+    <button id="clear" disabled>Clear</button>
+  </div>
+  <div id="status">Loading the speech engine…</div>
+  <div id="out"><span class="empty">Your transcript will appear here. Record, or transcribe an audio file.</span></div>
+
+  <p class="foot">
+    The speech model (~32 MB per language pack) downloads once from Hugging Face and is cached
+    in this browser. Boli's native apps do the same job on
+    <a href="https://github.com/0xAlok/boli">Linux and Android</a> with the same Rust decoder.
+  </p>
+</main>
+
+<script>
+"use strict";
+const HF = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/";
+const VAD_URL = HF + "silero_vad.onnx.gz";
+const PACKS = {
+  "en-ru-uk":    { label: "English · Russian · Ukrainian",        langs: ["en", "ru", "uk"] },
+  "hi-mr-ur":    { label: "Hindi · Marathi · Urdu",               langs: ["hi", "mr", "ur"] },
+  "en-es-it-pt": { label: "English · Spanish · Italian · Portuguese", langs: ["en", "es", "it", "pt"] },
+};
+const $ = id => document.getElementById(id);
+const els = { record: $("record"), pack: $("pack"), lang: $("lang"), file: $("file"), filebtn: $("filebtn"),
+              copy: $("copy"), clear: $("clear"), status: $("status"), out: $("out") };
+
+let X = null;              // wasm exports
+let modelsPtr = 0;         // tinyasr_models*
+let modelAllocs = [];      // [ptr, len] pairs backing modelsPtr, freed with it
+let loadedPack = null;
+let busy = false;
+let stream = null, actx = null, proc = null, pcmChunks = [], recording = false;
+
+const mem = () => new Uint8Array(X.memory.buffer);
+const decoder = new TextDecoder();
+function put(bytes) { const p = X.tinyasr_alloc(bytes.length); mem().set(bytes, p); return [p, bytes.length]; }
+function freePair(pair) { if (pair) X.tinyasr_dealloc(pair[0], pair[1]); }
+function cstr(s) { return put(new TextEncoder().encode(s + "\0")); }
+function readStr(p) {
+  if (!p) return null;
+  const m = mem(); let e = p; while (m[e]) e++;
+  return decoder.decode(m.slice(p, e));
+}
+function allocErr() { return put(new Uint8Array(512)); }
+
+function setStatus(msg, progress) {
+  els.status.innerHTML = "";
+  els.status.append(msg);
+  if (progress && progress.total > 0) {
+    const bar = document.createElement("progress");
+    bar.max = progress.total; bar.value = progress.loaded;
+    els.status.append(" ", bar, ` ${Math.round(progress.loaded / progress.total * 100)}%`);
+  }
+}
+function setControlsEnabled(on) {
+  els.pack.disabled = els.lang.disabled = els.file.disabled = !on || busy;
+  els.filebtn.style.opacity = (!on || busy) ? .5 : 1;
+  els.clear.disabled = !on || busy || !els.out.dataset.text;
+  els.copy.disabled = !on || busy || !els.out.dataset.text;
+  els.record.disabled = !on || (!recording && busy);
+}
+
+async function fetchGz(url, label) {
+  const cache = await caches.open("boli-models-v1");
+  const hit = await cache.match(url);
+  if (hit) return new Uint8Array(await hit.arrayBuffer());
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`download failed (${resp.status}) for ${label}`);
+  const total = Number(resp.headers.get("content-length") || 0);
+  const reader = resp.body.getReader();
+  const chunks = []; let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); loaded += value.length;
+    setStatus(`Downloading ${label}…`, { loaded, total });
+  }
+  const gz = new Uint8Array(loaded);
+  let off = 0; for (const c of chunks) { gz.set(c, off); off += c.length; }
+  await cache.put(url, new Response(gz.slice()));
+  const stream = new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function loadPack(key) {
+  if (loadedPack === key && modelsPtr) return;
+  busy = true; setControlsEnabled(true);
+  setStatus(`Downloading ${PACKS[key].label} pack…`);
+  try {
+    const [asr, vad] = await Promise.all([
+      fetchGz(HF + key + ".tzf.gz", "language pack"),
+      fetchGz(VAD_URL, "voice detector"),
+    ]);
+    const asrPair = put(asr), vadPair = put(vad), errPair = allocErr();
+    const ptr = X.tinyasr_load(asrPair[0], asrPair[1], vadPair[0], vadPair[1], errPair[0], errPair[1]);
+    const err = readStr(errPair[0]); freePair(errPair);
+    if (!ptr) throw new Error(err || "model load failed");
+    if (modelsPtr) { X.tinyasr_free(modelsPtr); modelAllocs.forEach(freePair); }
+    modelsPtr = ptr; modelAllocs = [asrPair, vadPair]; loadedPack = key;
+    const prev = els.lang.value;
+    els.lang.innerHTML = "";
+    for (const code of PACKS[key].langs) {
+      const opt = document.createElement("option");
+      opt.value = code; opt.textContent = code;
+      els.lang.append(opt);
+    }
+    if (PACKS[key].langs.includes(prev)) els.lang.value = prev;
+    setStatus(`Ready. ${PACKS[key].label} pack loaded.`);
+  } finally {
+    busy = false; setControlsEnabled(true);
+  }
+}
+
+function transcribe(pcm, lang) {
+  const langPair = cstr(lang), errPair = allocErr();
+  const file = X.tinyasr_file_new(modelsPtr, langPair[0], 4, errPair[0], errPair[1]);
+  freePair(langPair);
+  if (!file) { const e = readStr(errPair[0]); freePair(errPair); throw new Error(e || "cannot start recognition"); }
+  freePair(errPair);
+  const pieces = [];
+  const drain = () => {
+    let p;
+    while ((p = X.tinyasr_file_next(file)) !== null) {
+      try { const seg = JSON.parse(readStr(p)); if (seg.text) pieces.push(seg.text.trim()); }
+      catch { /* ignore malformed segment */ }
+    }
+  };
+  for (let off = 0; off < pcm.length; off += 16000) {
+    const chunk = pcm.subarray(off, off + 16000);
+    const ptr = X.tinyasr_alloc(chunk.length * 4);
+    new Float32Array(X.memory.buffer, ptr, chunk.length).set(chunk);
+    X.tinyasr_file_push(file, ptr, chunk.length);
+    X.tinyasr_dealloc(ptr, chunk.length * 4);
+    drain();
+  }
+  X.tinyasr_file_finish(file);
+  drain();
+  X.tinyasr_file_free(file);
+  // Segments are sentence pieces in space-separated scripts (all packs here).
+  return pieces.join(" ").replace(/\s+/g, " ").trim();
+}
+
+async function ensureModel() { if (!modelsPtr) await loadPack(els.pack.value); }
+
+async function startRecording() {
+  await ensureModel();
+  stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+  actx = new AudioContext({ sampleRate: 16000 });
+  const src = actx.createMediaStreamSource(stream);
+  proc = actx.createScriptProcessor(4096, 1, 1);
+  const mute = actx.createGain(); mute.gain.value = 0;
+  pcmChunks = [];
+  proc.onaudioprocess = e => { pcmChunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+  src.connect(proc); proc.connect(mute); mute.connect(actx.destination);
+  recording = true;
+  els.record.textContent = "■ Stop";
+  els.record.classList.add("live"); els.record.classList.remove("primary");
+  setStatus("Listening…");
+  setControlsEnabled(true);
+}
+
+async function stopRecording() {
+  recording = false;
+  els.record.textContent = "● Record";
+  els.record.classList.remove("live"); els.record.classList.add("primary");
+  if (proc) { proc.disconnect(); proc = null; }
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (actx) { await actx.close(); actx = null; }
+  const pcm = concatPcm(pcmChunks); pcmChunks = [];
+  if (!pcm.length) { setStatus("No audio captured."); setControlsEnabled(true); return; }
+  await decodeAndShow(pcm);
+}
+
+function concatPcm(chunks) {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const out = new Float32Array(total);
+  let off = 0; for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out;
+}
+
+async function decodeAndShow(pcm) {
+  busy = true; setControlsEnabled(true);
+  setStatus("Transcribing on device…");
+  try {
+    await ensureModel();
+    const text = transcribe(pcm, els.lang.value);
+    if (!text) { setStatus("No speech recognized."); return; }
+    els.out.textContent = "";
+    els.out.dataset.text = text;
+    els.out.append(document.createTextNode(text));
+    setStatus("Transcript ready.");
+  } catch (err) {
+    setStatus("Failed: " + (err && err.message ? err.message : err));
+  } finally {
+    busy = false; setControlsEnabled(true);
+  }
+}
+
+els.record.addEventListener("click", async () => {
+  try { recording ? await stopRecording() : await startRecording(); }
+  catch (err) { setStatus("Failed: " + (err && err.message ? err.message : err)); busy = false; recording = false; setControlsEnabled(true); }
+});
+els.pack.addEventListener("change", () => loadPack(els.pack.value).catch(e => setStatus("Failed: " + e.message)));
+els.file.addEventListener("change", async () => {
+  const file = els.file.files[0]; els.file.value = "";
+  if (!file) return;
+  try {
+    busy = true; setControlsEnabled(true); setStatus("Decoding audio file…");
+    const ctx = new AudioContext({ sampleRate: 16000 });
+    const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
+    await ctx.close();
+    const pcm = new Float32Array(decoded.length);
+    for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+      const data = decoded.getChannelData(ch);
+      for (let i = 0; i < data.length; i++) pcm[i] += data[i] / decoded.numberOfChannels;
+    }
+    await decodeAndShow(pcm);
+  } catch (err) { setStatus("Failed: " + (err && err.message ? err.message : err)); busy = false; setControlsEnabled(true); }
+});
+els.copy.addEventListener("click", async () => {
+  await navigator.clipboard.writeText(els.out.dataset.text || "");
+  setStatus("Copied to clipboard.");
+});
+els.clear.addEventListener("click", () => {
+  els.out.dataset.text = "";
+  els.out.innerHTML = '<span class="empty">Your transcript will appear here. Record, or transcribe an audio file.</span>';
+  setControlsEnabled(true);
+});
+
+// Populate pack selector, load the engine (single-thread build: works on any static host).
+for (const [key, pack] of Object.entries(PACKS)) {
+  const opt = document.createElement("option");
+  opt.value = key; opt.textContent = pack.label;
+  els.pack.append(opt);
+}
+els.pack.value = "en-ru-uk";
+
+window.__boliReady = (async () => {
+  const resp = await fetch("tinyasr.wasm");
+  if (!resp.ok) throw new Error("tinyasr.wasm not found (run web/fetch-wasm.sh)");
+  const { instance } = await WebAssembly.instantiate(await resp.arrayBuffer(), {
+    env: { now: () => performance.now() / 1000 },
+  });
+  X = instance.exports;
+  if (X.tinyasr_version() !== 10) throw new Error("unexpected TinyASR wasm version");
+  els.lang.innerHTML = "";
+  for (const code of PACKS["en-ru-uk"].langs) {
+    const opt = document.createElement("option");
+    opt.value = code; opt.textContent = code;
+    els.lang.append(opt);
+  }
+  setControlsEnabled(true);
+  setStatus("Ready (WebAssembly). The speech model downloads when you first use it (about 32 MB).");
+})();
+window.__boliReady.catch(err => setStatus("Failed to load: " + err.message));
+
+// Test hook used by bench/web_smoke.mjs in a headless browser.
+window.__boliTranscribe = async (pcm16, lang) => {
+  await window.__boliReady;
+  await loadPack(els.pack.value);
+  const pcm = new Float32Array(pcm16.length);
+  for (let i = 0; i < pcm16.length; i++) pcm[i] = pcm16[i] / 32768;
+  return transcribe(pcm, lang || els.lang.value);
+};
+</script>
+</body>
+</html>
