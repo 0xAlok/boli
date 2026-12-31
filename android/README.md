@@ -23,6 +23,30 @@ signature and alignment. The APK targets ARM64 devices running Android 8 or
 newer. No separate model download is triggered by the app. This debug APK is
 for local testing.
 
+## Download the importable files
+
+The APK contains no model weights. Download one language pack and the voice
+detector, then import them with the matching buttons in Boli. The app accepts
+the `.gz` files directly (it decompresses on import), so there's no need to
+unpack them first. These links are also available as buttons at the top of
+the app.
+
+| File | Languages | Download |
+| --- | --- | --- |
+| `en-ru-uk.tzf.gz` | English, Russian, Ukrainian | [huggingface.co](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-ru-uk.tzf.gz) |
+| `hi-mr-ur.tzf.gz` | Hindi, Marathi, Urdu | [huggingface.co](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/hi-mr-ur.tzf.gz) |
+| `en-es-it-pt.tzf.gz` | English, Spanish, Italian, Portuguese | [huggingface.co](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-es-it-pt.tzf.gz) |
+| `silero_vad.onnx.gz` | Voice activity detection (required) | [huggingface.co](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz) |
+
+More packs are listed in the
+[full TinyASR model directory](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models).
+Boli holds one imported pack at a time; importing another pack replaces it.
+To transfer over USB instead of downloading on the phone:
+
+```sh
+adb push en-ru-uk.tzf.gz hi-mr-ur.tzf.gz silero_vad.onnx.gz /sdcard/Download/
+```
+
 ## Physical-device check
 
 1. Connect an ARM64 phone with USB debugging enabled and authorize this
