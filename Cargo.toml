@@ -1,6 +1,6 @@
 [package]
 name = "boli"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Lightweight offline voice typing for Linux"
 license = "MIT"
@@ -12,10 +12,11 @@ categories = ["command-line-utilities", "multimedia::audio"]
 crate-type = ["rlib", "cdylib"]
 
 [features]
-tinyasr = ["dep:hound", "dep:tinyasr"]
+tinyasr = ["dep:hound", "dep:libc", "dep:tinyasr"]
 android = ["tinyasr", "dep:jni"]
 
 [dependencies]
 hound = { version = "3.5.1", optional = true }
+libc = { version = "0.2", optional = true }
 tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84", optional = true }
 jni = { version = "0.21.1", optional = true }

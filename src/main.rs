@@ -10,12 +10,14 @@ use std::{
 
 mod overlay;
 #[cfg(feature = "tinyasr")]
+mod preload;
+#[cfg(feature = "tinyasr")]
 mod tiny;
 
 const HELP: &str = r#"Boli — local voice typing for Linux
 
 USAGE:
-  boli start [--language CODE] [--script native|latin|hinglish] [--overlay]
+  boli start [--language CODE] [--script native|latin|hinglish] [--overlay] [--cold]
   boli stop [--if-recording]
   boli cancel [--if-recording]
   boli toggle [--language CODE] [--script native|latin|hinglish] [--overlay]
@@ -30,6 +32,7 @@ OPTIONS:
   --language CODE   ASR language hint (default: auto)
   --backend NAME    voxtype (default), or tinyasr with an explicit language
   --overlay         Show a live mic meter on Hyprland (requires Quickshell)
+  --cold            Load TinyASR after recording, instead of during it
   --if-recording    Let an idle stop or cancel succeed
   --script MODE     native (default), multilingual latin, or Roman Hinglish
   --paste           Type the result into the focused app; copy if unavailable
@@ -50,6 +53,13 @@ struct Recording {
 
 fn main() {
     let args: Vec<_> = env::args().skip(1).collect();
+    #[cfg(feature = "tinyasr")]
+    if let Some(result) = preload::handle_worker(&args) {
+        if result.is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     let started_with_overlay = args.iter().any(|arg| arg == "--overlay");
     let finishing_overlay = args.first().is_some_and(|arg| arg == "stop")
         && read_recording()
@@ -84,6 +94,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let script = option_value(&args[1..], "--script").unwrap_or("native");
     let backend = option_value(&args[1..], "--backend").unwrap_or("voxtype");
     let show_overlay = args.iter().any(|arg| arg == "--overlay");
+    let warm = !args.iter().any(|arg| arg == "--cold");
     if !valid_language(language) {
         return Err(
             "language must be `auto` or a short language code (letters, digits, `-`)".into(),
@@ -106,8 +117,19 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 .write(true)
                 .open(dir.join("control.lock"))
                 .map_err(|error| format!("cannot open recording lock: {error}"))?;
-            lock.try_lock()
-                .map_err(|error| format!("recording control is busy: {error}"))?;
+            let deadline = Instant::now() + Duration::from_millis(400);
+            loop {
+                match lock.try_lock() {
+                    Ok(()) => break,
+                    Err(std::fs::TryLockError::WouldBlock)
+                        if matches!(command, "stop" | "cancel") && Instant::now() < deadline =>
+                    {
+                        // A quick release can arrive while start is still setting up capture.
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => return Err(format!("recording control is busy: {error}")),
+                }
+            }
             match command {
                 "stop" | "cancel"
                     if args.iter().any(|arg| arg == "--if-recording")
@@ -118,7 +140,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "stop" => stop_recording(true),
                 "cancel" => stop_recording(false),
                 "toggle" if read_recording()?.is_some() => stop_recording(true),
-                _ => start_recording(language, script, backend, show_overlay),
+                _ => start_recording(language, script, backend, show_overlay, warm),
             }
         }
         "transcribe" => {
@@ -245,6 +267,7 @@ fn start_recording(
     script: &str,
     backend: &str,
     show_overlay: bool,
+    _warm: bool,
 ) -> Result<(), String> {
     if read_recording()?.is_some() {
         return Err("a recording is pending; run `boli stop` or `boli cancel`".into());
@@ -324,6 +347,13 @@ fn start_recording(
         overlay.close();
         return Err(error);
     }
+    #[cfg(feature = "tinyasr")]
+    if _warm
+        && backend == "tinyasr"
+        && let Err(error) = preload::start(&recording.wav, language)
+    {
+        eprintln!("boli: preload unavailable; will load TinyASR on release: {error}");
+    }
     if show_overlay && let Err(error) = overlay.start(&dir) {
         overlay.close();
         eprintln!("boli: recording without the overlay: {error}");
@@ -350,6 +380,7 @@ fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
     clear_recording()?;
 
     if !transcribe_audio {
+        discard_preload(&recording);
         if let Some(overlay) = overlay {
             overlay.close();
         }
@@ -359,6 +390,7 @@ fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
     }
     if !recording.wav.is_file() || fs::metadata(&recording.wav).map(|m| m.len()).unwrap_or(0) <= 44
     {
+        discard_preload(&recording);
         if let Some(overlay) = overlay {
             overlay.close();
         }
@@ -369,8 +401,8 @@ fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
     if let Some(overlay) = &overlay {
         let _ = overlay.set_phase("transcribing");
     }
-    let result = transcribe(&recording.wav, &recording.language, &recording.backend)
-        .and_then(|text| transform_script(text, &recording.script));
+    let result =
+        transcribe_recording(&recording).and_then(|text| transform_script(text, &recording.script));
     let _ = fs::remove_file(recording.wav);
     if let Some(overlay) = overlay {
         overlay.close();
@@ -383,6 +415,34 @@ fn stop_recording(transcribe_audio: bool) -> Result<(), String> {
     deliver(&text, same_window);
     println!("{text}");
     Ok(())
+}
+
+fn discard_preload(_recording: &Recording) {
+    #[cfg(feature = "tinyasr")]
+    if _recording.backend == "tinyasr" {
+        preload::discard(&_recording.wav);
+    }
+}
+
+fn transcribe_recording(recording: &Recording) -> Result<String, String> {
+    #[cfg(feature = "tinyasr")]
+    if recording.backend == "tinyasr" {
+        let result = preload::decode(&recording.wav);
+        discard_preload(recording);
+        match result {
+            Ok(text) => return text,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                return Err(format!("TinyASR preload worker timed out: {error}"));
+            }
+            Err(_) => {}
+        }
+    }
+    transcribe(&recording.wav, &recording.language, &recording.backend)
 }
 
 fn check_backend(backend: &str, _language: &str) -> Result<(), String> {
@@ -710,8 +770,9 @@ mod tests {
         .unwrap();
         fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
 
+        let script = command.to_str().unwrap();
         let result =
-            transform_script_with_command("नमस्ते दुनिया", command.as_os_str(), &["-x", "Any-Latin"])
+            transform_script_with_command("नमस्ते दुनिया", OsStr::new("sh"), &[script, "-x", "Any-Latin"])
                 .unwrap();
         assert_eq!(result, "namaste duniyā");
 
