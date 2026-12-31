@@ -112,8 +112,23 @@ public final class MainActivity extends Activity {
         shareButton = button(content, "Share transcript", this::share);
         metrics = new TextView(this);
         content.addView(metrics);
+        if (state != null) {
+            transcript.setText(state.getString("transcript", ""));
+            metrics.setText(state.getString("metrics", ""));
+            status.setText(state.getString("status", ""));
+        }
         updateControls();
-        status.setText(ready() ? "Ready. Record up to 30 seconds." : "Import a language pack and Silero VAD.");
+        if (state == null) {
+            status.setText(ready() ? "Ready. Record up to 30 seconds." : "Import a language pack and Silero VAD.");
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("transcript", transcript.getText().toString());
+        outState.putString("metrics", metrics.getText().toString());
+        outState.putString("status", status.getText().toString());
     }
 
     private Button button(LinearLayout parent, String title, Runnable action) {
