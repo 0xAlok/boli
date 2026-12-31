@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 292" role="img" aria-labelledby="title desc">
+  <title id="title">Boli listening overlay</title>
+  <desc id="desc">Two states of the Hyprland overlay: Listening with a live mic meter, then Transcribing after the key is released.</desc>
+
+  <!-- Listening -->
+  <g>
+    <rect x="4" y="6" width="632" height="132" rx="66" fill="#191d23" stroke="#49515e" stroke-width="3"/>
+    <circle cx="74" cy="72" r="13" fill="#8ce1b9"/>
+    <text x="116" y="88" font-family="Inter, Noto Sans, DejaVu Sans, sans-serif" font-size="42" font-weight="600" fill="#f4f6f8">Listening</text>
+    <g fill="#8ce1b9">
+      <rect x="452" y="66" width="9" height="12" rx="4.5"/>
+      <rect x="472" y="60" width="9" height="24" rx="4.5"/>
+      <rect x="492" y="54" width="9" height="36" rx="4.5"/>
+      <rect x="512" y="44" width="9" height="56" rx="4.5"/>
+      <rect x="532" y="36" width="9" height="72" rx="4.5"/>
+      <rect x="552" y="44" width="9" height="56" rx="4.5"/>
+      <rect x="572" y="54" width="9" height="36" rx="4.5"/>
+      <rect x="592" y="60" width="9" height="24" rx="4.5"/>
+      <rect x="612" y="66" width="9" height="12" rx="4.5"/>
+    </g>
+  </g>
+
+  <!-- Transcribing -->
+  <g>
+    <rect x="4" y="154" width="632" height="132" rx="66" fill="#191d23" stroke="#49515e" stroke-width="3"/>
+    <circle cx="74" cy="220" r="13" fill="#f4bf75"/>
+    <text x="116" y="236" font-family="Inter, Noto Sans, DejaVu Sans, sans-serif" font-size="42" font-weight="600" fill="#f4f6f8">Transcribing…</text>
+    <g fill="#414956">
+      <rect x="452" y="214" width="9" height="12" rx="4.5"/>
+      <rect x="472" y="208" width="9" height="24" rx="4.5"/>
+      <rect x="492" y="202" width="9" height="36" rx="4.5"/>
+      <rect x="512" y="192" width="9" height="56" rx="4.5"/>
+      <rect x="532" y="184" width="9" height="72" rx="4.5"/>
+      <rect x="552" y="192" width="9" height="56" rx="4.5"/>
+      <rect x="572" y="202" width="9" height="36" rx="4.5"/>
+      <rect x="592" y="208" width="9" height="24" rx="4.5"/>
+      <rect x="612" y="214" width="9" height="12" rx="4.5"/>
+    </g>
+  </g>
+</svg>

@@ -15,7 +15,9 @@ Hold a key, talk, let go. Boli types the transcript into the app you're in.
 If you switch windows while using the Hyprland overlay, the result goes to the
 clipboard instead. Recording and transcription happen on your machine.
 
-![Boli's Hyprland overlay: the mic meter while listening and the transcribing indicator after release](docs/media/overlay.png)
+<p align="center">
+  <img src="docs/media/overlay.svg" alt="Boli's Hyprland overlay: the mic meter while listening and the transcribing indicator after release" width="640">
+</p>
 
 ## Install
 
