@@ -30,18 +30,19 @@ for local testing.
 
 ## Download the importable files
 
-The APK contains no model weights. Download one language pack and the voice
-detector, then import them with the matching buttons in Boli. The app accepts
-the `.gz` files directly (it decompresses on import), so there's no need to
-unpack them first. These links are also available in the app's overflow
-menu (⋮, top right).
+The APK contains no speech-recognition model weights. The Silero voice
+detector is bundled inside the APK (about 1.9 MB compressed) and unpacked on
+first launch, so the only file you need is a language pack. Download one and
+import it with the **Import language pack** button; the app accepts the `.gz`
+file directly and sets the language field from the pack (with a chooser when
+the pack offers several languages). These links are also available in the
+app's overflow menu (⋮, top right).
 
 | File | Languages | Download |
 | --- | --- | --- |
 | `en-ru-uk.tzf.gz` | English, Russian, Ukrainian | [huggingface.co](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-ru-uk.tzf.gz) |
 | `hi-mr-ur.tzf.gz` | Hindi, Marathi, Urdu | [huggingface.co](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/hi-mr-ur.tzf.gz) |
 | `en-es-it-pt.tzf.gz` | English, Spanish, Italian, Portuguese | [huggingface.co](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-es-it-pt.tzf.gz) |
-| `silero_vad.onnx.gz` | Voice activity detection (required) | [huggingface.co](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz) |
 
 More packs are listed in the
 [full TinyASR model directory](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models).
@@ -49,7 +50,7 @@ Boli holds one imported pack at a time; importing another pack replaces it.
 To transfer over USB instead of downloading on the phone:
 
 ```sh
-adb push en-ru-uk.tzf.gz hi-mr-ur.tzf.gz silero_vad.onnx.gz /sdcard/Download/
+adb push en-ru-uk.tzf.gz hi-mr-ur.tzf.gz /sdcard/Download/
 ```
 
 ## Physical-device check
@@ -65,11 +66,10 @@ adb push en-ru-uk.tzf.gz hi-mr-ur.tzf.gz silero_vad.onnx.gz /sdcard/Download/
    second app. Test Share as a separate action.
 4. Record at least five runs per language, including one immediately after
    starting the app. Record the phone model, Android version, model revision,
-   audio duration, time to displayed text, and peak sampled PSS. The displayed
-   PSS samples process memory every 200 ms during decoding, including model
-   loading; it may miss brief allocation peaks. The decode timer includes
-   model loading. For durations capped at 30 seconds, the UI reports the
-   decode time instead of a manual stop-to-display time.
+   audio duration, and time from stop to displayed text (the UI shows no
+   timing stats). Sample memory externally while decoding, for example with
+   repeated `adb shell dumpsys meminfo app.boli` during the decode window;
+   that includes model loading and may miss brief allocation peaks.
 5. Check permission denial, silence, backgrounding during recording, and
    imports of invalid model files. Verify that a manually pasted transcript
    appears only after Copy is tapped.

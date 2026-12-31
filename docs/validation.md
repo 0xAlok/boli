@@ -99,4 +99,10 @@ The smoke test does not establish Hindi–English code-switching accuracy.
   - Redesigned thumb-first UI verified on device: the screen launches without
     grabbing keyboard focus, Copy/Share sit at the transcript card's bottom,
     import/language/Record are anchored at the bottom, and the overflow menu
-    lists all four model-pack downloads.
+    lists the model-pack downloads.
+  - Silero VAD is bundled in the APK (+1.9 MiB compressed; the APK grows from
+    ~1.6 MB to ~3.4 MB) and unpacked on first launch, so only a language pack
+    needs importing. Fresh-install check: importing the Hindi pack alone went
+    straight to Ready. Importing a pack also sets the language field from the
+    pack's own language list (chooser dialog when it offers several), and the
+    per-decoding stats line was removed from the UI at user request.
