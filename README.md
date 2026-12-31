@@ -8,7 +8,8 @@
   <a href="https://github.com/0xAlok/boli/releases/latest">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
-  <a href="android/README.md">Android app</a>
+  <a href="android/README.md">Android app</a> ·
+  <a href="https://0xalok.github.io/boli/">Web demo</a>
 </p>
 
 Hold a key, talk, let go. Boli types the transcript into the app you're in.
