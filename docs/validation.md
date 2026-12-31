@@ -89,7 +89,10 @@ The smoke test does not establish Hindi–English code-switching accuracy.
   - No crashes were observed in logcat during the checks. Idle memory after
     decoding measured 58 MiB PSS. The app holds one imported language pack at
     a time; switching language means importing that pack.
-  - Follow-up fix: transcript, metrics, and status now survive activity
-    recreation via instance state (previously lost when Android recreated
-    the activity). Share delivery and permission-denial/backgrounding paths
-    still need an on-device pass.
+  - Follow-up fix verified on device: transcript, metrics, and status now
+    survive activity recreation via instance state (previously lost when
+    Android recreated the activity). A longer Hindi recording
+    (`मैं दिल्ली में रहता हूँ, तुम कहाँ रहते हो? …`) transcribed from 8.50 s
+    of audio in 2,853 ms to text at 145.2 MiB sampled peak PSS, and remained
+    on screen across rotation recreations in both directions. Share delivery
+    and permission-denial/backgrounding paths still need an on-device pass.
