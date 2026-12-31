@@ -99,7 +99,9 @@ backends using fresh processes, not measurements of other dictation apps.
 
 In a separate 12-clip recording simulation, loading TinyASR during capture
 cut median **release-to-text** time from **0.605 s to 0.299 s**, with matching
-transcripts. [Data, commands, and caveats](bench/README.md).
+transcripts. On spontaneous Hindi–English speech (16 clips), WER was 39.6%
+(TinyASR) vs 42.7% (Qwen) — code-switching is still the hard case for both.
+[Data, commands, and caveats](bench/README.md).
 
 If you're comparing tools: [Voxtype](https://github.com/peteonrails/voxtype)
 has a broader model catalog and a meeting mode; [BakBak](https://github.com/pshycodr/bakbak)

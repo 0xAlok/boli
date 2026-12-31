@@ -105,6 +105,30 @@ does not count as retained. Empty hypotheses count as deletions. The results
 JSON contains IDs, metrics, and executable/model hashes without speech or
 transcripts.
 
+## Spontaneous Hinglish pilot
+
+`prepare_hinglish.py` materializes 16 one-per-speaker clips from the pinned
+test split of
+[dianavdavidson/indicvoices-hinglish-spontaneous](https://huggingface.co/datasets/dianavdavidson/indicvoices-hinglish-spontaneous)
+(revision `ed131c55`), requiring 2.5–18 s duration, at least two annotated
+English words, at least three Hindi words, and at least five reference words.
+References keep the source's mixed script (Hindi in Devanagari, English in
+Latin), so the paired runner's Latin-retention metric applies. The mirror's
+Hugging Face card carries no license; results JSON contains only IDs,
+metrics, and hashes.
+
+```sh
+uv run --no-project --with pyarrow==24.0.0 python \
+  bench/prepare_hinglish.py bench/hinglish-spontaneous-v1.json /tmp/boli-hinglish
+python3 bench/compare_conversations.py /tmp/boli-hinglish/manifest.tsv \
+  --models /path/to/unpacked-tinyasr \
+  --qwen-model /path/to/Qwen3-ASR-0.6B-Q8_0.gguf \
+  --cpus 0,1,2,3 --output /tmp/boli-hinglish/results.json
+```
+
+See the [Hinglish pilot report](../docs/hinglish-spontaneous-v1.md) and
+[result JSON](hinglish-spontaneous-v1-results.json).
+
 ## Release-to-text latency
 
 Use the same pinned manifest and TinyASR packs as above:
