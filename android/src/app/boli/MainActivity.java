@@ -91,6 +91,17 @@ public final class MainActivity extends Activity {
         title.setTextSize(24);
         content.addView(title);
 
+        TextView downloads = new TextView(this);
+        downloads.setText("Download a model pack and the voice detector, then import them below:");
+        content.addView(downloads);
+        String base = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/"
+                + "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/";
+        button(content, "Download English pack", () -> openUrl(base + "en-ru-uk.tzf.gz"));
+        button(content, "Download Hindi pack", () -> openUrl(base + "hi-mr-ur.tzf.gz"));
+        button(content, "Download Spanish/Portuguese/Italian pack",
+                () -> openUrl(base + "en-es-it-pt.tzf.gz"));
+        button(content, "Download Silero VAD", () -> openUrl(base + "silero_vad.onnx.gz"));
+
         modelButton = button(content, "Import speech model", () -> pickFile(PICK_MODEL));
         vadButton = button(content, "Import voice detector", () -> pickFile(PICK_VAD));
         language = new EditText(this);
@@ -152,6 +163,14 @@ public final class MainActivity extends Activity {
         boolean hasText = !transcript.getText().toString().isEmpty();
         copyButton.setEnabled(!busy && hasText);
         shareButton.setEnabled(!busy && hasText);
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (RuntimeException error) {
+            status.setText("No browser available to open the download link.");
+        }
     }
 
     private void pickFile(int request) {
