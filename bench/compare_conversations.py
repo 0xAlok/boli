@@ -85,7 +85,7 @@ def score(row, hypothesis):
         "cer_errors": edit_distance(list(reference), list(result)), "reference_characters": len(reference),
         "empty": not result,
     }
-    if row["group"] == "hi-en-tutorials":
+    if row["group"].startswith("hi-en"):
         count, matched = english_matches(ref_words, hyp_words)
         metrics.update(latin_reference_words=count, latin_exact_matches=matched)
     return metrics
