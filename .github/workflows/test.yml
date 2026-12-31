@@ -28,6 +28,20 @@ jobs:
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Test TinyASR build
         run: cargo test --locked --features tinyasr
+      - name: Package Linux x86-64
+        run: |
+          cargo build --locked --release --features tinyasr
+          package="$RUNNER_TEMP/boli-linux-x86_64"
+          mkdir -p "$package"
+          cp target/release/boli README.md LICENSE "$package/"
+          cargo metadata --locked --format-version 1 --features tinyasr --filter-platform x86_64-unknown-linux-gnu \
+            | python3 bin/collect-licenses "$package/licenses"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/boli-linux-x86_64.tar.gz" boli-linux-x86_64
+      - uses: actions/upload-artifact@v6
+        with:
+          name: boli-linux-x86_64
+          path: ${{ runner.temp }}/boli-linux-x86_64.tar.gz
+          if-no-files-found: error
   android:
     runs-on: ubuntu-latest
     steps:
