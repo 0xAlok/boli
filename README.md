@@ -8,7 +8,7 @@
   <a href="https://github.com/0xAlok/boli/releases/latest">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
-  <a href="android/README.md">Android prototype</a>
+  <a href="android/README.md">Android app</a>
 </p>
 
 Hold a key, talk, let go. Boli types the transcript into the app you're in.
@@ -104,10 +104,12 @@ transcripts. [Data, commands, and caveats](bench/README.md).
 If you're comparing tools: [Voxtype](https://github.com/peteonrails/voxtype)
 has a broader model catalog and a meeting mode; [BakBak](https://github.com/pshycodr/bakbak)
 has a graphical model manager. Boli is a smaller CLI with a native TinyASR path
-and a shared Rust decoder for its [Android prototype](android/README.md).
+and a shared Rust decoder used by its [Android app](android/README.md) —
+verified on a physical phone (Redmi Note 11, Android 15) for offline English
+and Hindi dictation, with the voice detector bundled in the APK.
 
 ## Project links
 
-[Linux setup](docs/linux.md) · [Android build](android/README.md) ·
+[Linux setup](docs/linux.md) · [Android app](android/README.md) ·
 [Architecture](docs/architecture.md) · [Report a bug](https://github.com/0xAlok/boli/issues/new) ·
 [MIT license](LICENSE)
