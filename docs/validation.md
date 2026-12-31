@@ -74,6 +74,22 @@ The smoke test does not establish Hindi–English code-switching accuracy.
   JNI function the APK uses. It returned the expected phrase and rejected a
   sample count larger than the Java array. The Linux CLI produced the same
   transcript after the shared-core extraction.
-- `adb devices -l` listed no device. Offline microphone capture, clipboard/share
-  delivery, and device latency and PSS have not been measured. Follow the
-  [physical-device check](../android/README.md#physical-device-check) for those.
+- Physical device check on a 2201117TG (spes) running Android 15, with
+  airplane mode on for both recordings:
+  - English pack, user-spoken English: transcript `What is your name?` from
+    5.50 s of audio; 3,122 ms from stop to displayed text (2,799 ms of that
+    was native decode including model load) and 134.2 MiB sampled peak PSS.
+    Copy set the clipboard and the UI reported `Transcript copied.`
+  - Hindi pack, user-spoken Hindi: transcript
+    `मेरा नाम आलोक है, तुम्हारा क्या नाम है?` from 4.40 s of audio; 1,843 ms
+    to text (1,735 ms decode) and 143.3 MiB sampled peak PSS.
+  - Speaking Hindi while the English pack/`en` was selected produced no Hindi
+    text; the English portion still transcribed. One explicit language per
+    session is the current TinyASR constraint.
+  - No crashes were observed in logcat during the checks. Idle memory after
+    decoding measured 58 MiB PSS. The app holds one imported language pack at
+    a time; switching language means importing that pack.
+  - Follow-up fix: transcript, metrics, and status now survive activity
+    recreation via instance state (previously lost when Android recreated
+    the activity). Share delivery and permission-denial/backgrounding paths
+    still need an on-device pass.
